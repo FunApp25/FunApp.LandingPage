@@ -145,6 +145,8 @@ final class _VenuePageViewState extends State<_VenuePageView> {
                         context,
                         LandingSectionTarget.venues,
                       ),
+                      onGroupsSelected: () =>
+                          unawaited(context.router.push(GroupsRoute())),
                       onContactSelected: () => openUserSignUpExperience(
                         context,
                         UserSignUpExperience.hereAndNow,

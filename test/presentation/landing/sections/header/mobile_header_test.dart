@@ -815,6 +815,7 @@ Future<void> _pumpHeader(
               onMembershipSelected: () {},
               onFoundingFriendsSelected: () {},
               onVenuesSelected: () {},
+              onGroupsSelected: () {},
             ),
             Expanded(
               child: SingleChildScrollView(

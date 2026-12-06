@@ -94,6 +94,7 @@ void main() {
       'landingMembershipHereNowPrice',
       'landingMembershipLifetimePrice',
       'landingVenueHeadingTrailing',
+      'groupPageHeadingEmphasis',
       'userSignUpFoundingFriendEyebrow',
       'venueLeadEmailPlaceholder',
       'venueLeadPhoneNumberPlaceholder',

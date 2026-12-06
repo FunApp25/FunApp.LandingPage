@@ -104,6 +104,7 @@ final class _GroupRegistrationSuccessState
       letterSpacing: 0.36,
       color: AppColors.bodyGray,
     );
+    final helperStyle = bodyStyle.copyWith(fontSize: 14, height: 22 / 14);
     final link = widget.receipt.invitationLink.toString();
 
     return Padding(
@@ -114,7 +115,7 @@ final class _GroupRegistrationSuccessState
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: const BoxConstraints(maxWidth: 786),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,21 +189,20 @@ final class _GroupRegistrationSuccessState
               SizedBox(height: mobile ? 24 : 32),
               _InvitationLinkCard(
                 link: link,
-                mobile: mobile,
                 copyStatus: _copyStatus,
                 onCopy: _copy,
               ),
-              const SizedBox(height: 16),
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: Text(
-                    l10n.groupSuccessNamePending,
-                    key: const Key('groupRegistrationNamePending'),
-                    textAlign: TextAlign.center,
-                    style: bodyStyle.copyWith(fontSize: 14, height: 22 / 14),
-                  ),
-                ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.groupSuccessShareHelper,
+                key: const Key('groupSuccessShareHelper'),
+                style: helperStyle,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.groupSuccessNamePending,
+                key: const Key('groupRegistrationNamePending'),
+                style: helperStyle,
               ),
               const SizedBox(height: 8),
               Center(
@@ -243,13 +243,11 @@ final class _GroupRegistrationSuccessState
 final class _InvitationLinkCard extends StatelessWidget {
   const _InvitationLinkCard({
     required this.link,
-    required this.mobile,
     required this.copyStatus,
     required this.onCopy,
   });
 
   final String link;
-  final bool mobile;
   final _CopyStatus copyStatus;
   final VoidCallback onCopy;
 
@@ -265,7 +263,7 @@ final class _InvitationLinkCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Align(
             alignment: Alignment.centerLeft,
             child: Semantics(
@@ -300,29 +298,25 @@ final class _InvitationLinkCard extends StatelessWidget {
       key: const Key('groupInvitationCard'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          l10n.groupInvitationLinkLabel,
-          style: AppTextStyles.bodyFontStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            height: 16 / 12,
-            color: AppColors.warmCharcoal,
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) => constraints.maxWidth >= 700
+              ? Row(
+                  key: const Key('groupInvitationLinkRow'),
+                  children: [
+                    Expanded(child: linkPill),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 272, child: copyButton),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    linkPill,
+                    const SizedBox(height: 8),
+                    copyButton,
+                  ],
+                ),
         ),
-        const SizedBox(height: 4),
-        if (mobile) ...[
-          linkPill,
-          const SizedBox(height: 12),
-          copyButton,
-        ] else
-          Row(
-            key: const Key('groupInvitationLinkRow'),
-            children: [
-              Expanded(child: linkPill),
-              const SizedBox(width: 16),
-              SizedBox(width: 200, child: copyButton),
-            ],
-          ),
         if (copyStatus != _CopyStatus.idle) ...[
           const SizedBox(height: 12),
           Semantics(

@@ -1035,7 +1035,8 @@ Persistence and lifecycle:
   `400 group_name_not_allowed` is reported on the name field; other `400` is a
   generic rejection; `409`, `429` and `500`/`503` have their own messages.
 - The primary action sits beside a secondary "Book a call" action (the
-  existing Venue booking URL, shared Venue footer component).
+  existing Venue booking URL, shared Venue footer component). The group form
+  renders the secondary action white; the Venue form keeps its orange fill.
 - Optional approximate membership can be cleared again (choose the leading
   placeholder entry).
 - The thank-you heading is "Thank you, you're on the list!" (pending:

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fun_app_landing_page/application/group_registration/group_registration_form_bloc/group_registration_form_bloc.dart';
 import 'package:fun_app_landing_page/domain/group_registration/group_registration_failure.dart';
 import 'package:fun_app_landing_page/presentation/core/extensions/build_context_localizations_extension.dart';
+import 'package:fun_app_landing_page/presentation/core/theme/app_colors.dart';
 import 'package:fun_app_landing_page/presentation/group_registration/widgets/group_registration_form.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/venue/venue_lead_action_footer.dart';
 import 'package:fun_app_landing_page/presentation/legal/widgets/legal_document_links.dart';
@@ -47,6 +48,7 @@ final class GroupRegistrationFormRegion extends StatelessWidget {
                 hasSubmissionFailure: message != null,
                 failureMessage: message,
                 submitLabel: l10n.groupSubmit,
+                bookingBackgroundColor: AppColors.lightForeground,
                 onSubmit: () => context.read<GroupRegistrationFormBloc>().add(
                   const GroupRegistrationFormEvent.submitted(),
                 ),

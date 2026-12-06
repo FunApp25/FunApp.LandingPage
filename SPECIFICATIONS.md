@@ -339,7 +339,7 @@ the 599px/600px boundary.
 
 The current landing-page order is Header, Hero, Problem Statement, Research
 Statistics, Different Way to Connect, Membership, Limited-time Founding Friend
-offer, Founding Friend explanation, Founding Friends, Venue, Welcome Statement,
+offer, Founding Friend explanation, Founding Friends, Venue, Groups, Welcome Statement,
 FAQ, and Footer. The Header remains fixed outside the primary scrolling
 content. Membership presents static Free, Here & Now, and Founding Friend
 pricing cards. Those cards and the Founding Friend descriptions are approved
@@ -373,8 +373,16 @@ single-row header no longer fits. Internal navigation controls provide at least
 a 44px effective target and an explicit keyboard-focus outline; hover and focus
 treatments cover the complete padded control surface. The active header mapping
 is Our Belief to Hero, Membership to Membership, Founding Friends to Founding
-Friends, and For Venues to Venue. Anchor positions derive from the rendered
-sections. Navigation duration scales with the current viewport-normalized
+Friends, and For Venues to Venue. A fifth `FOR GROUPS` header and mobile-menu
+entry follows For Venues and navigates to the `/#/groups` route rather than a
+landing anchor (on the group form it scrolls to the top). It is not yet in the
+footer. Its non-English labels are unreviewed translations. The one-line
+Figma-spacing desktop header is used only when the measured localized labels
+fit; otherwise the established compact composition applies. Anchor positions derive from the rendered
+sections. The "I Run a Club, Group or Society" section shares the Venue
+section's introduction and promotional-card composition (`LandingPromotionSection`);
+its plum card reuses the venue photograph until dedicated artwork is supplied, and it
+is not a navigation anchor. Navigation duration scales with the current viewport-normalized
 distance and uses `easeInOutCubic`; a higher bounded duration gives long jumps
 enough time to accelerate, travel, and decelerate while nearby targets remain
 responsive.
@@ -391,7 +399,8 @@ Friend registration proceeds to Checkout preparation, while a return redirect
 is verified through `/founding-friend/payment` and cancellation renders
 `/founding-friend/payment/cancelled`. Reloading either payment route never
 creates another Checkout Session. The venue CTA
-navigates to the dedicated `/venues` page. A fresh
+navigates to the dedicated `/venues` page, and the Groups CTA ("Register Your
+Group") to `/#/groups`. A fresh
 `VenueLeadFormBloc` owns each Venue route lifecycle and submits through the
 established environment-selected venue repository/data-source graph. Shared
 header and footer navigation returns to `/` with a render-derived landing
@@ -449,6 +458,9 @@ localization, and Hero remains static. Connection uses leading-aligned copy,
 `BoxFit.cover` image crop. The approved Connection copy remains shared across
 responsive layouts and preserves its two-paragraph structure. At 600px and
 above, Hero and Connection use their established wider compositions.
+The approved Hero ending is "…in thousands of venues, clubs, groups and societies
+around the country" and the Connection sentence names "venues, clubs, groups and
+societies".
 
 Below a 600px outer viewport width, Footer uses the approved centered 16px/80px
 mobile composition: the four anchor controls wrap beneath the logo and a divider
@@ -492,7 +504,8 @@ The cancellation FAQ asks for 48 hours' notice for the ongoing Here & Now
 subscription; the existing Founding Friend
 14-day purchase refund statement remains unchanged.
 
-The approved FAQ contains 13 independently expandable items. Expansion state
+The approved FAQ contains 15 independently expandable items; the two group
+questions (eligibility, then cost) follow "Is Fun App free?". Expansion state
 is local to the presentation widget, the first item starts expanded, and the
 remaining items start collapsed. Expanding one item does not collapse another.
 FAQ expansion grows naturally within the existing scrolling page. The complete
@@ -513,8 +526,9 @@ trailing-side-to-final fade reveal while the Membership introduction remains
 static. The complete Founding Friends promotional card receives one subtle
 trailing-side-to-final reveal, and the complete Venue promotional card receives
 one subtle leading-side-to-final reveal while its introduction remains static.
-These four surfaces are the complete scroll-entry animation set. Each runs once
-per mounted landing page, and reduced motion renders all four surfaces
+The Groups promotional card receives the same reveal from the trailing side.
+These five surfaces are the complete scroll-entry animation set. Each runs once
+per mounted landing page, and reduced motion renders all five surfaces
 immediately in their final state. All other landing sections remain static.
 Safe Guard, Footprint, reporting, subscription, and moderation statements in
 FAQ copy describe future product behavior only and do not establish those
@@ -844,6 +858,16 @@ capabilities as implemented.
   post-accept D1 failures leave it `pending` for operator reconciliation
   (README), and the confirmed `204` reports `x-referral-attribution: applied`
   or `pending`. Nothing is sent to HubSpot for it and no membership is implied.
+- The `/groups` and `/societies` pages follow Figma node `3775:28755`: approved
+  eyebrow, heading (with italic orange "Fun App") and introduction (bold
+  "ZERO"); fields ordered Type, Name, City, University (societies only), First
+  and Last name, Role, Email, Approximate members; the four intended uses in one
+  white rounded panel; a white "Book a call" and blue "Register your group"
+  action from the shared Venue footer. Known differences from Figma: its orange
+  primary button, its privacy-acknowledgement checkbox (the implementation keeps
+  the optional marketing-consent checkbox and links), field label/placeholder
+  wording, a copy icon on the copy button, the mobile button order, and the
+  extra "Register another group" and name-pending notes on the thank-you page.
 - Group registration is idempotent by `submissionId` and keyed payload digest
   (a different payload is `409`). D1 is written first; a single-winner update
   marks the CRM attempt `submitting` before the call, so a crash or failed

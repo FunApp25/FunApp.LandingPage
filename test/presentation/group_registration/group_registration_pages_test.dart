@@ -13,6 +13,7 @@ import 'package:fun_app_landing_page/domain/group_registration/group_registratio
 import 'package:fun_app_landing_page/domain/group_registration/issued_group_invitation_store_interface.dart';
 import 'package:fun_app_landing_page/l10n/app_localizations.dart';
 import 'package:fun_app_landing_page/presentation/core/app_widget.dart';
+import 'package:fun_app_landing_page/presentation/core/theme/app_colors.dart';
 
 import '../../fixtures/group_registration/group_registration_test_support.dart';
 import '../landing/landing_test_helpers.dart';
@@ -50,6 +51,138 @@ void main() {
       );
       expect(find.text(l10n.groupSubmit), findsOneWidget);
     });
+
+    testWidgets('renders the approved registration copy and Figma order', (
+      tester,
+    ) async {
+      setTestSurface(tester, _viewport);
+      await _pump(tester, '/societies');
+
+      expect(
+        find.text('FUN APP FOR CLUBS, GROUPS & SOCIETIES'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('groupRegistrationHeading')))
+            .textSpan!
+            .toPlainText(),
+        'Bring your group to Fun App',
+      );
+      final intro = tester.widget<Text>(
+        find.byKey(const Key('groupRegistrationIntro')),
+      );
+      expect(
+        intro.textSpan!.toPlainText(),
+        'Fun App launches in the UK in February ’27. Register your club, group '
+        "or society now and we'll help you arrange and promote your socials, "
+        'reach new members and enjoy a warm welcome at food, drink and '
+        'nightlife venues nearby. All at ZERO cost.',
+      );
+      final zero = (intro.textSpan! as TextSpan).children!
+          .whereType<TextSpan>()
+          .singleWhere((span) => span.text == 'ZERO');
+      expect(zero.style!.fontWeight, FontWeight.w800);
+      expect(find.text('Register your group'), findsOneWidget);
+      expect(
+        find.text('Book a call with the Fun App team'),
+        findsOneWidget,
+      );
+      Color? fill(String key) => tester
+          .widget<FilledButton>(find.byKey(Key(key)))
+          .style!
+          .backgroundColor!
+          .resolve({});
+      expect(fill('groupRegistrationBookingButton'), AppColors.lightForeground);
+      expect(fill('groupRegistrationSubmitButton'), AppColors.blueMain);
+
+      // Figma pairs Type|Name, City|University, First|Last, Role|Email.
+      Offset at(String name) => tester.getTopLeft(_field(name));
+      expect(at('City').dy, at('School').dy);
+      expect(at('City').dx, lessThan(at('School').dx));
+      expect(at('Name').dy, at('Type').dy);
+      expect(at('FirstName').dy, greaterThan(at('City').dy));
+      expect(at('FirstName').dy, at('LastName').dy);
+      expect(at('Role').dy, at('Email').dy);
+    });
+
+    testWidgets('intended uses form one column inside a white panel', (
+      tester,
+    ) async {
+      setTestSurface(tester, _viewport);
+      await _pump(tester, '/groups');
+
+      final panel = find.byKey(const Key('groupRegistrationIntendedUsesPanel'));
+      final uses = [
+        for (final use in GroupIntendedUse.values)
+          find.byKey(Key('groupUse-${use.name}')),
+      ];
+      for (final use in uses) {
+        expect(
+          find.descendant(of: panel, matching: use),
+          findsOneWidget,
+        );
+      }
+      expect(
+        {for (final use in uses) tester.getTopLeft(use).dx}.length,
+        1,
+      );
+      expect(
+        [for (final use in uses) tester.getTopLeft(use).dy],
+        orderedEquals(
+          [
+            for (final use in uses) tester.getTopLeft(use).dy,
+          ]..sort(),
+        ),
+      );
+      expect(
+        tester.getSize(panel).width,
+        tester.getSize(find.byKey(const Key('groupRegistrationForm'))).width,
+      );
+    });
+
+    testWidgets('the landing Groups card CTA opens /groups', (tester) async {
+      setTestSurface(tester, _viewport);
+      await _pump(tester, '/');
+      final l10n = lookupAppLocalizations(const Locale('en'));
+
+      expect(find.text(l10n.landingGroupsCta), findsOneWidget);
+      final cta = find.byKey(const Key('groupsCardCta'));
+      await _reveal(tester, cta);
+      await tester.tap(cta);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('groupRegistrationPage')), findsOneWidget);
+      expect(find.text(l10n.groupTypePlaceholder), findsOneWidget);
+    });
+
+    for (final (width, viaMenu) in [(1440.0, false), (390.0, true)]) {
+      testWidgets('FOR GROUPS in the landing header opens /groups at $width', (
+        tester,
+      ) async {
+        setTestSurface(tester, Size(width, 1000));
+        await _pump(tester, '/');
+        final l10n = lookupAppLocalizations(const Locale('en'));
+
+        if (viaMenu) {
+          await tester.tap(find.byKey(const Key('landingMobileMenuButton')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.landingHeaderForGroups));
+        } else {
+          await tester.tap(
+            find.byKey(const Key('landingHeaderNavigationItem4')),
+          );
+        }
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('groupRegistrationPage')), findsOneWidget);
+        expect(
+          find.byKey(const Key('groupRegistrationSchoolField')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets(
       '/societies preselects University society and asks for a school',
@@ -470,6 +603,59 @@ void main() {
         "Thank you, you're on the list!",
       );
     });
+
+    for (final (width, sideBySide) in [(1440.0, true), (390.0, false)]) {
+      testWidgets('shows the approved success copy at $width', (tester) async {
+        setTestSurface(tester, Size(width, 1200));
+        final copied = _mockClipboard(tester);
+        await _pump(tester, '/groups');
+        await _fillRequired(tester);
+        await _submit(tester);
+
+        expect(find.text('THE FUN APP TEAM'), findsOneWidget);
+        expect(
+          find.text(
+            "We'll be in touch shortly. In the meantime, invite your members "
+            "to join Fun App for free with your group's own link.",
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Share it in your group chat, newsletter or socials. Members who '
+            'join through it are linked to your group.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text("Copy your members' link"), findsOneWidget);
+
+        final link = tester.getRect(
+          find.byKey(const Key('groupInvitationLinkPill')),
+        );
+        final button = tester.getRect(
+          find.byKey(const Key('groupInvitationCopyButton')),
+        );
+        if (sideBySide) {
+          expect(link.center.dy, closeTo(button.center.dy, 1));
+          expect(button.left - link.right, 8);
+          expect(button.width, 272);
+        } else {
+          expect(button.top, greaterThan(link.bottom));
+          expect(button.left, link.left);
+          expect(button.width, link.width);
+        }
+
+        await _reveal(
+          tester,
+          find.byKey(const Key('groupInvitationCopyButton')),
+        );
+        await tester.tap(find.byKey(const Key('groupInvitationCopyButton')));
+        await tester.pumpAndSettle();
+        expect(copied.single, endsWith('?group=$validCode'));
+        expect(find.text('Link copied!'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('copies exactly the link and announces it', (tester) async {
       setTestSurface(tester, _viewport);

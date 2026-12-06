@@ -25,8 +25,9 @@ const _connectionBody =
     'activities enriches life and makes it more enjoyable. So, what if the '
     'existing introductions app culture – where users are regarded as '
     'revenue – was replaced with the warm, welcoming, fun and respectful new '
-    'world of introductions promised above. Where venues, clubs and groups '
-    'of all types, shapes and sizes around the country welcome you in. Where '
+    'world of introductions promised above. Where venues, clubs, groups and '
+    'societies of all types, shapes and sizes around the country welcome you '
+    'in. Where '
     'users meet one another face-to-face, enjoy the future of socialising and '
     'make new friends. Sound fun?';
 const _connectionClosing =

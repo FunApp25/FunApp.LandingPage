@@ -15,6 +15,7 @@ final class VenueLeadActionFooter extends StatefulWidget {
     this.keyPrefix = 'venueLead',
     this.submitLabel,
     this.failureMessage,
+    this.bookingBackgroundColor = AppColors.warmOrange,
     super.key,
   });
 
@@ -35,6 +36,9 @@ final class VenueLeadActionFooter extends StatefulWidget {
 
   /// Failure copy; defaults to the Venue failure message.
   final String? failureMessage;
+
+  /// Fill of the booking action; the Venue form keeps the brand orange.
+  final Color bookingBackgroundColor;
 
   @override
   State<VenueLeadActionFooter> createState() => _VenueLeadActionFooterState();
@@ -90,6 +94,7 @@ final class _VenueLeadActionFooterState extends State<VenueLeadActionFooter> {
               buttonKey: Key('${widget.keyPrefix}BookingButton'),
               arrowKey: Key('${widget.keyPrefix}BookingArrow'),
               label: l10n.venueLeadBookCall,
+              backgroundColor: widget.bookingBackgroundColor,
               foregroundColor: AppColors.warmCharcoal,
               expand: true,
               onPressed: _bookCall,

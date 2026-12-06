@@ -8,6 +8,7 @@ import 'package:fun_app_landing_page/domain/group_registration/group_registratio
 import 'package:fun_app_landing_page/l10n/app_localizations.dart';
 import 'package:fun_app_landing_page/presentation/core/extensions/build_context_localizations_extension.dart';
 import 'package:fun_app_landing_page/presentation/core/theme/app_colors.dart';
+import 'package:fun_app_landing_page/presentation/core/theme/app_sizes.dart';
 import 'package:fun_app_landing_page/presentation/core/theme/app_text_styles.dart';
 import 'package:fun_app_landing_page/presentation/core/widgets/forms/branded_form_checkbox.dart';
 import 'package:fun_app_landing_page/presentation/core/widgets/forms/branded_form_dropdown.dart';
@@ -224,6 +225,15 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
             : error(registration.groupNameValidation),
         event: GroupRegistrationFormEvent.groupNameChanged,
       ),
+      text(
+        name: 'City',
+        controller: _cityController,
+        focusNode: _cityFocus,
+        label: l10n.groupCityLabel,
+        hint: l10n.groupCityPlaceholder,
+        errorText: error(registration.cityValidation),
+        event: GroupRegistrationFormEvent.cityChanged,
+      ),
       if (registration.requiresSchool)
         text(
           name: 'School',
@@ -235,15 +245,6 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
           errorText: error(registration.schoolValidation),
           event: GroupRegistrationFormEvent.schoolChanged,
         ),
-      text(
-        name: 'City',
-        controller: _cityController,
-        focusNode: _cityFocus,
-        label: l10n.groupCityLabel,
-        hint: l10n.groupCityPlaceholder,
-        errorText: error(registration.cityValidation),
-        event: GroupRegistrationFormEvent.cityChanged,
-      ),
       text(
         name: 'FirstName',
         controller: _firstNameController,
@@ -317,9 +318,6 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
       key: const Key('groupRegistrationForm'),
       builder: (context, constraints) {
         final twoColumns = constraints.maxWidth >= 760;
-        final useWidth = twoColumns
-            ? (constraints.maxWidth - 16) / 2
-            : constraints.maxWidth;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -359,31 +357,42 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Wrap(
-                    children: [
-                      for (final use in GroupIntendedUse.values)
-                        SizedBox(
-                          width: useWidth,
-                          child: BrandedFormCheckbox(
-                            semanticKey: Key('groupUse-${use.name}'),
-                            focusKey: Key('groupUseFocus-${use.name}'),
-                            visualKey: Key('groupUseVisual-${use.name}'),
-                            label: _useLabel(l10n, use),
-                            value: registration.intendedUses.contains(use),
-                            onChanged: (selected) => _add(
-                              GroupRegistrationFormEvent.intendedUseToggled(
-                                use,
-                                selected: selected,
+                  DecoratedBox(
+                    key: const Key('groupRegistrationIntendedUsesPanel'),
+                    decoration: BoxDecoration(
+                      color: AppColors.lightForeground,
+                      borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final use in GroupIntendedUse.values)
+                            BrandedFormCheckbox(
+                              semanticKey: Key('groupUse-${use.name}'),
+                              focusKey: Key('groupUseFocus-${use.name}'),
+                              visualKey: Key('groupUseVisual-${use.name}'),
+                              label: _useLabel(l10n, use),
+                              value: registration.intendedUses.contains(use),
+                              onChanged: (selected) => _add(
+                                GroupRegistrationFormEvent.intendedUseToggled(
+                                  use,
+                                  selected: selected,
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             UserSignUpMarketingConsent(
               semanticId: 'group',
               label: l10n.userSignUpHereAndNowMarketingConsent,

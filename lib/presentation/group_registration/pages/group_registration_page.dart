@@ -20,6 +20,7 @@ import 'package:fun_app_landing_page/presentation/landing/navigation/landing_sec
 import 'package:fun_app_landing_page/presentation/landing/sections/footer/landing_footer.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/shared/widgets/section_eyebrow.dart';
+import 'package:fun_app_landing_page/presentation/landing/theme/landing_motion.dart';
 import 'package:fun_app_landing_page/presentation/landing/theme/landing_text_styles.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/models/user_sign_up.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/utils/open_user_sign_up_experience.dart';
@@ -107,6 +108,16 @@ final class _GroupRegistrationViewState extends State<_GroupRegistrationView> {
     super.dispose();
   }
 
+  void _scrollToTop() {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: LandingMotion.standardDuration,
+        curve: LandingMotion.standardCurve,
+      );
+    }
+  }
+
   void _openLandingSection(LandingSectionTarget target) {
     unawaited(context.router.push(LandingRoute(initialSection: target)));
   }
@@ -147,6 +158,7 @@ final class _GroupRegistrationViewState extends State<_GroupRegistrationView> {
                     ),
                     onVenuesSelected: () =>
                         _openLandingSection(LandingSectionTarget.venues),
+                    onGroupsSelected: _scrollToTop,
                     onContactSelected: () => openUserSignUpExperience(
                       context,
                       UserSignUpExperience.hereAndNow,
@@ -267,6 +279,18 @@ final class _GroupRegistrationIntroduction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final headingStyle = LandingTextStyles.heroHeadline.copyWith(
+      fontSize: mobile ? 36 : 60,
+      height: mobile ? 46 / 36 : 70 / 60,
+      letterSpacing: mobile ? -1.08 : -1.8,
+    );
+    final introStyle = AppTextStyles.bodyFontStyle(
+      fontSize: mobile ? 16 : 18,
+      fontWeight: FontWeight.w500,
+      height: mobile ? 24 / 16 : 26 / 18,
+      letterSpacing: mobile ? 0.32 : 0.36,
+      color: AppColors.bodyGray,
+    );
 
     return ConstrainedBox(
       key: const Key('groupRegistrationIntroduction'),
@@ -291,32 +315,57 @@ final class _GroupRegistrationIntroduction extends StatelessWidget {
           const SizedBox(height: 14),
           Semantics(
             header: true,
-            child: Text(
-              l10n.groupPageHeading,
-              key: const Key('groupRegistrationHeading'),
-              textAlign: TextAlign.center,
-              style: LandingTextStyles.heroHeadline.copyWith(
-                fontSize: mobile ? 36 : 60,
-                height: mobile ? 46 / 36 : 70 / 60,
-                letterSpacing: mobile ? -1.08 : -1.8,
+            child: _withEmphasis(
+              text: l10n.groupPageHeading,
+              emphasis: l10n.groupPageHeadingEmphasis,
+              style: headingStyle,
+              emphasisStyle: LandingTextStyles.heroHeadlineEmphasis.copyWith(
+                fontSize: headingStyle.fontSize,
+                height: headingStyle.height,
+                letterSpacing: headingStyle.letterSpacing,
               ),
+              key: const Key('groupRegistrationHeading'),
             ),
           ),
           SizedBox(height: mobile ? 14 : 16),
-          Text(
-            l10n.groupPageIntro,
-            key: const Key('groupRegistrationIntro'),
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodyFontStyle(
-              fontSize: mobile ? 16 : 18,
-              fontWeight: FontWeight.w500,
-              height: mobile ? 24 / 16 : 26 / 18,
-              letterSpacing: mobile ? 0.32 : 0.36,
-              color: AppColors.bodyGray,
+          _withEmphasis(
+            text: l10n.groupPageIntro,
+            emphasis: l10n.groupPageIntroEmphasis,
+            style: introStyle,
+            emphasisStyle: introStyle.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppColors.warmCharcoal,
             ),
+            key: const Key('groupRegistrationIntro'),
           ),
         ],
       ),
     );
   }
+}
+
+/// Centered text whose first [emphasis] occurrence uses [emphasisStyle].
+Widget _withEmphasis({
+  required String text,
+  required String emphasis,
+  required TextStyle style,
+  required TextStyle emphasisStyle,
+  required Key key,
+}) {
+  final start = text.indexOf(emphasis);
+
+  return Text.rich(
+    key: key,
+    textAlign: TextAlign.center,
+    start < 0
+        ? TextSpan(text: text, style: style)
+        : TextSpan(
+            style: style,
+            children: [
+              TextSpan(text: text.substring(0, start)),
+              TextSpan(text: emphasis, style: emphasisStyle),
+              TextSpan(text: text.substring(start + emphasis.length)),
+            ],
+          ),
+  );
 }

@@ -73,6 +73,8 @@ final class UserSignUpPage extends StatelessWidget {
                 context,
                 LandingSectionTarget.venues,
               ),
+              onGroupsSelected: () =>
+                  unawaited(context.router.push(GroupsRoute())),
               onContactSelected: () => openUserSignUpExperience(
                 context,
                 UserSignUpExperience.hereAndNow,

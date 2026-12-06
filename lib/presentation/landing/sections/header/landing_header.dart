@@ -22,6 +22,7 @@ final class LandingHeader extends StatefulWidget {
     required this.onMembershipSelected,
     required this.onFoundingFriendsSelected,
     required this.onVenuesSelected,
+    required this.onGroupsSelected,
     this.onContactSelected,
     super.key,
   });
@@ -40,6 +41,9 @@ final class LandingHeader extends StatefulWidget {
 
   /// Scrolls to the venue section.
   final VoidCallback onVenuesSelected;
+
+  /// Opens the group registration route.
+  final VoidCallback onGroupsSelected;
 
   /// Opens the Here & Now queue-sign-up route.
   final VoidCallback? onContactSelected;
@@ -190,6 +194,10 @@ final class _LandingHeaderState extends State<LandingHeader> {
       (
         label: context.l10n.landingHeaderForVenues,
         onSelected: widget.onVenuesSelected,
+      ),
+      (
+        label: context.l10n.landingHeaderForGroups,
+        onSelected: widget.onGroupsSelected,
       ),
     ];
     final outerWidth = MediaQuery.sizeOf(context).width;
