@@ -44,7 +44,7 @@ final class GroupInvitationNotice extends StatelessWidget {
               message: l10n.groupInvitationUnavailable,
               actionLabel: l10n.groupInvitationRetry,
               actionSemanticsLabel: l10n.groupInvitationRetry,
-              onAction: cubit.retry,
+              onAction: enabled ? cubit.retry : null,
             ),
             GroupInvitationRemoved() => _Notice(
               message: l10n.groupInvitationRemoved,

@@ -203,9 +203,15 @@ export type ClaimOutcome = 'rejected' | 'uncertain';
 
 /**
  * Records, before any provider call, that this member intends to be attributed
- * to an active group. Idempotent for a retry of the same email and group; a
- * previously abandoned claim is reopened. Returns false for a code that is
- * unknown or not active, in which case nothing is recorded.
+ * to an active group. Idempotent for a retry of the same email and group.
+ * Returns false for a code that is unknown or not active, in which case
+ * nothing is recorded.
+ *
+ * A retry of a claim that is still `pending` means the earlier attempt never
+ * reached a definite outcome (timeout, crash, or an attempt still in flight),
+ * so HubSpot may hold the contact: the outcome becomes `uncertain` and stays
+ * that way until the claim is applied or an operator closes it. Only a claim
+ * that was definitely `abandoned` is reopened with a clean `unknown` outcome.
  */
 export async function recordReferralClaim(
   db: D1Like,
@@ -217,7 +223,8 @@ export async function recordReferralClaim(
         "SELECT ?, id, ?, ? FROM groups WHERE referral_code = ? AND status = 'active' " +
         'ON CONFLICT (email_hmac, group_id) DO UPDATE SET ' +
         "attempts = attempts + 1, updated_at = excluded.updated_at, " +
-        "outcome = CASE WHEN state = 'applied' THEN outcome ELSE 'unknown' END, " +
+        "outcome = CASE WHEN state = 'applied' THEN outcome " +
+        "WHEN state = 'abandoned' THEN 'unknown' ELSE 'uncertain' END, " +
         "state = CASE WHEN state = 'abandoned' THEN 'pending' ELSE state END",
     )
     .bind(claim.emailHmac, claim.now, claim.now, claim.referralCode)
@@ -279,18 +286,33 @@ export async function applyReferralClaim(
   return row?.state ?? null;
 }
 
-/** Best-effort record of a provider outcome that did not confirm the registration. */
+/**
+ * Best-effort record of a provider outcome that did not confirm the registration.
+ *
+ * A definite refusal (`rejected`) abandons the claim only when no earlier
+ * attempt may have succeeded (`outcome = 'unknown'` on a first attempt). If an
+ * earlier attempt was uncertain, the claim stays `pending` and `uncertain` so
+ * it remains in the operator queue.
+ */
 export async function recordReferralClaimOutcome(
   db: D1Like,
   claim: { emailHmac: string; referralCode: string; outcome: ClaimOutcome; now: number },
 ): Promise<void> {
   await db
     .prepare(
-      'UPDATE waitlist_referral_claims SET outcome = ?, updated_at = ?, ' +
-        "state = CASE WHEN ? = 'rejected' THEN 'abandoned' ELSE state END " +
+      'UPDATE waitlist_referral_claims SET updated_at = ?, ' +
+        "outcome = CASE WHEN ? = 'rejected' AND outcome <> 'unknown' THEN outcome ELSE ? END, " +
+        "state = CASE WHEN ? = 'rejected' AND outcome = 'unknown' THEN 'abandoned' ELSE state END " +
         "WHERE email_hmac = ? AND state = 'pending' " +
         'AND group_id = (SELECT id FROM groups WHERE referral_code = ?)',
     )
-    .bind(claim.outcome, claim.now, claim.outcome, claim.emailHmac, claim.referralCode)
+    .bind(
+      claim.now,
+      claim.outcome,
+      claim.outcome,
+      claim.outcome,
+      claim.emailHmac,
+      claim.referralCode,
+    )
     .run();
 }

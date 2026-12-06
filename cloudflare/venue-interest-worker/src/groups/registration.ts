@@ -31,6 +31,16 @@ export interface RegistrationInput {
   payloadHmac: string;
 }
 
+/**
+ * Operator-facing signal about one synchronization attempt. It carries no
+ * personal data. Emitted only when this request actually claimed the attempt
+ * (or failed to), never when a replay finds an existing non-synced state.
+ */
+export type SynchronizationEvent =
+  | { kind: 'outcome'; outcome: Exclude<SyncOutcome, 'synced'> }
+  | { kind: 'claim_failed' }
+  | { kind: 'outcome_not_recorded'; outcome: SyncOutcome };
+
 export interface RegistrationDependencies {
   db: D1Like;
   now(): number;
@@ -39,6 +49,7 @@ export interface RegistrationDependencies {
   /** Delivers to the CRM for this group code. Must not be called twice for one attempt. */
   submit(referralCode: string): Promise<SyncOutcome>;
   maxCodeAttempts?: number;
+  observe?(submissionId: string, event: SynchronizationEvent): void;
 }
 
 export class GroupsStorageError extends Error {}
@@ -136,6 +147,7 @@ async function synchronize(
   try {
     claimed = await claimSynchronization(deps.db, submissionId, deps.now());
   } catch {
+    deps.observe?.(submissionId, { kind: 'claim_failed' });
     return 'pending';
   }
 
@@ -154,9 +166,16 @@ async function synchronize(
         outcome,
         deps.now(),
       );
-      return outcome === 'synced' ? 'complete' : 'pending';
     } catch {
       // The row stays `submitting`, which later replays treat as uncertain.
+      deps.observe?.(submissionId, { kind: 'outcome_not_recorded', outcome });
+      return 'pending';
+    }
+
+    if (outcome === 'synced') {
+      return 'complete';
+    } else {
+      deps.observe?.(submissionId, { kind: 'outcome', outcome });
       return 'pending';
     }
   } else {

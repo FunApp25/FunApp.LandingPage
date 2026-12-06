@@ -520,18 +520,32 @@ void main() {
         tester,
       ) async {
         setTestSurface(tester, _viewport);
-        await _pump(
-          tester,
-          '/groups',
-          repository: FakeGroupRepository(
-            results: [
-              right(receipt(synchronization: GroupSynchronization.pending)),
-            ],
-          ),
+        final pendingRepository = FakeGroupRepository(
+          results: [
+            right(receipt(synchronization: GroupSynchronization.pending)),
+          ],
         );
+        await _pump(tester, '/groups', repository: pendingRepository);
         await _fillRequired(tester);
         await _submit(tester);
         final l10n = lookupAppLocalizations(const Locale('en'));
+
+        // The link exists, the organiser's details are NOT claimed received,
+        // and the next action is to email the team.
+        expect(l10n.groupSuccessPendingBody, contains('has been created'));
+        expect(l10n.groupSuccessPendingBody, contains("haven't been able"));
+        expect(l10n.groupSuccessPendingBody, contains('email us'));
+        expect(l10n.groupSuccessPendingHeading, isNot(contains('saved')));
+        expect(l10n.groupSuccessPendingBody, isNot(contains('saved')));
+        // No retry control and no automatic replay: the one attempt stays one.
+        expect(find.textContaining('Try again'), findsNothing);
+        expect(find.byType(FilledButton), findsOneWidget);
+        expect(
+          find.byKey(const Key('groupInvitationCopyButton')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 30));
+        expect(pendingRepository.calls, hasLength(1));
 
         expect(find.text(l10n.groupSuccessPendingBody), findsOneWidget);
         expect(find.text(l10n.groupSuccessBody), findsNothing);

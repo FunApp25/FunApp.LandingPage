@@ -1029,9 +1029,19 @@ Persistence and lifecycle:
   attempt whose outcome may have been stored (unavailable, rate limited,
   conflict, unexpected); after a definite refusal (`400`) the same ID is kept
   because nothing was stored. There is no automatic retry. Reloading the page
-  loses the draft and the ID; nothing is persisted in the browser.
+  loses the draft and the ID: the organiser's form draft and personal details
+  are never persisted in the browser. Only the issued invitation receipt (public
+  code, synchronization state and link) is kept, in `sessionStorage`, for
+  same-tab recovery (see below).
 - Responses: `201`/`200` show the confirmed thank-you page; `202` shows a
-  distinct "saved, not yet confirmed" page that still offers the working link;
+  distinct page, "Your invitation link is ready", that still offers the working
+  link but states that delivery of the organiser's details to the team is **not
+  confirmed** and asks the organiser to email the team (the shared footer
+  address) with the group's name. It never says the registration was received.
+  It has no retry control: the `202` cannot tell a replayable row from a
+  permanently `rejected` or `uncertain` one, a replay of those makes no
+  provider call, and a reload discards the draft and `submissionId` a replay
+  would need;
   `400 group_name_not_allowed` is reported on the name field; other `400` is a
   generic rejection; `409`, `429` and `500`/`503` have their own messages.
 - The primary action sits beside a secondary "Book a call" action (the
@@ -1040,7 +1050,7 @@ Persistence and lifecycle:
 - Optional approximate membership can be cleared again (choose the leading
   placeholder entry).
 - The thank-you heading is "Thank you, you're on the list!" (pending:
-  "Your group is saved"). The invitation link sits beside its copy button on
+  "Your invitation link is ready"). The invitation link sits beside its copy button on
   desktop and stacks on mobile.
 - The issued invitation survives a reload of the same tab: the public referral
   code, its synchronization state and the link are kept in `sessionStorage`
@@ -1083,14 +1093,22 @@ Persistence and lifecycle:
      immutable), the self-reported association and marks the claim `applied`
      (`outcome = accepted`). It is `applied` only if the association really
      exists; a group suspended meanwhile leaves the claim `pending`.
-  3. HubSpot `400`/`429` (definitely not processed): the claim is `abandoned`
-     (`outcome = rejected`). Timeouts, network errors, `5xx` and unknown
-     statuses leave it `pending` with `outcome = uncertain`.
+  3. HubSpot `400`/`429` (definitely not processed): a claim with no earlier
+     uncertainty is `abandoned` (`outcome = rejected`). Timeouts, network
+     errors, `5xx` and unknown statuses leave it `pending` with
+     `outcome = uncertain`. **A refusal never abandons a claim that was ever
+     uncertain**: an earlier attempt may have created the contact, so the claim
+     stays `pending` and `uncertain` in the operator queue until it is applied
+     or an operator closes it.
   4. A D1 failure after HubSpot accepted leaves the claim `pending` with
      `outcome = unknown`. The registration response is unchanged (`204`).
-  5. A retry by the member (same email and code) is idempotent: it reopens an
-     abandoned claim, counts `attempts` and applies it. Concurrent requests
-     collapse into one registrant and one association.
+  5. A retry by the member (same email and code) is idempotent and counts
+     `attempts`. It reopens a definitely `abandoned` claim with a clean
+     `unknown` outcome, but turns a still-`pending` claim `uncertain` (the
+     earlier attempt never reached a definite outcome, including a crash or a D1
+     failure after HubSpot accepted), then applies it on success. Concurrent
+     requests collapse into one registrant and one association; while another
+     attempt may be in flight a refusal cannot abandon the claim.
 - The `204` carries an `x-referral-attribution` header on referred, confirmed
   registrations: `applied` or `pending` (never `applied` unless it is true).
   The Flutter UI does not show attribution state.
@@ -1107,7 +1125,8 @@ Persistence and lifecycle:
     WHERE c.state = 'pending' ORDER BY c.created_at;
   ```
 
-  `outcome = uncertain` or `unknown` means HubSpot may hold the contact. To
+  `outcome = uncertain` or `unknown` means HubSpot may hold the contact; a claim
+  that was ever uncertain stays here even after a later provider refusal. To
   find a member's digest compute it locally with the Worker secret (never
   commit it): `GROUPS_HMAC_SECRET=... node -e "console.log(require('crypto').createHmac('sha256',process.env.GROUPS_HMAC_SECRET).update('email-v1\\n'+process.argv[1].trim().toLowerCase()).digest('hex'))" member@example.com`.
   If the contact exists in HubSpot, apply the claim (replace the three `?`
@@ -1152,14 +1171,105 @@ and the outcome is recorded afterwards.
 | `uncertain` | Timeout, network error, 5xx or unrecognised status. | No call; operator reconciliation. |
 
 D1 failure before the group is stored returns `503` without a HubSpot call.
-Because D1 holds none of the organiser's personal details, delivery can only be retried when the
-client replays the same `submissionId` with the same data (checked by a keyed
-payload digest). Clients that give up lose the CRM record for `failed` rows.
-Operators find unresolved rows with `SELECT * FROM group_registrations WHERE
-sync_state <> 'synced'`. After checking HubSpot for the contact's
-`fun_app_registration_code`, record the finding with `UPDATE
-group_registrations SET sync_state = 'synced'` (present) or `'failed'` (absent)
-so a client replay can resubmit.
+
+##### Non-synced group registrations: observe, recover, and limits
+
+A `202` means the group and its invitation link exist in D1 but delivery of the
+organiser's details to HubSpot is **not confirmed**. It covers every non-synced
+outcome, so the response cannot say which one occurred.
+
+- **Observability.** Each real provider attempt that does not sync emits one
+  JSON line to Workers Logs (`console.error`): `group_sync_rejected` (HubSpot
+  `400`), `group_sync_failed` (`401`, `403`, `404`, `429`),
+  `group_sync_uncertain` (timeout, network error, `5xx`, other),
+  `group_sync_claim_failed` (the attempt could not be claimed; HubSpot was not
+  called), `group_sync_outcome_not_recorded` (HubSpot answered but D1 could not
+  record it; the row stays `submitting`), plus `group_storage_failed` and
+  `group_registration_unexpected`. Fields are only `event`, `requestId`, the
+  random `submissionId` (which locates the ledger row), `outcome` and a coarse
+  `providerDetail` (`status_<code>`, `timeout`, `network_error`). Names,
+  emails, codes, form values, provider bodies and secrets are never logged.
+  Replays that find an existing non-synced row make no call and log nothing, so
+  one failure is one event; a retryable row (`failed`) logs each further failed
+  attempt. A misconfigured form therefore shows as a stream of
+  `group_sync_rejected` or `group_sync_failed` events: alert on them.
+- **What the organiser sees.** "Your invitation link is ready": the link works,
+  delivery is not confirmed, and the organiser is asked to email the team with
+  the group's name. There is no retry button and nothing replays
+  automatically.
+- **What can be replayed.**
+
+  | `sync_state` | Meaning | Replay with the same `submissionId` and identical payload |
+  | --- | --- | --- |
+  | `pending` | Stored, never attempted (for example the claim failed). | Attempts delivery. |
+  | `submitting` | Attempt claimed, outcome unknown (crash, or outcome write failed after HubSpot success). | No call; `202`. |
+  | `synced` | HubSpot returned 200. | No call; `200`. |
+  | `failed` | HubSpot definitely did not process it (401, 403, 404, 429). | Retries delivery. |
+  | `rejected` | HubSpot returned 400 (usually form or field configuration). | No call; operator action. |
+  | `uncertain` | Timeout, network error, 5xx or unrecognised status. | No call; operator reconciliation. |
+
+  Only `pending` and `failed` can be replayed, and only by a client that still
+  holds the original `submissionId` and draft. The shipped UI cannot: the
+  payload exists only in the organiser's tab, a reload discards it, and no
+  control replays it. **Setting a row to `failed` therefore does not cause the
+  organiser's details to be delivered.**
+- **Operator procedure.** Unresolved rows, oldest first (use `--env staging`
+  for staging):
+
+  ```sql
+  SELECT r.submission_id, g.referral_code, g.submitted_name, r.sync_state,
+         r.sync_attempts, r.last_attempt_at, r.created_at
+    FROM group_registrations r JOIN groups g ON g.id = r.group_id
+    WHERE r.sync_state <> 'synced' ORDER BY r.created_at;
+  ```
+
+  `submitting` rows older than a few minutes are stuck attempts (treat as
+  uncertain). For `rejected`, first fix the cause (the Society form's field
+  membership, required fields or GUID) and keep the form fixed before enabling
+  more traffic. To correlate a row with HubSpot, search Contacts for
+  `fun_app_registration_code` equal to the row's code, or for `group_name`
+  equal to `submitted_name`, then follow the history rule below. D1 holds no
+  organiser email, so the organiser's message is the source of the details.
+  When the details never reached HubSpot, create or update the Contact by hand
+  from the organiser's email, set `fun_app_registration_code` to the row's code,
+  then close the row:
+
+  ```sql
+  UPDATE group_registrations SET sync_state = 'synced',
+    synced_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE submission_id = ? AND sync_state <> 'synced';
+  ```
+
+- **Multiple groups and HubSpot Contacts.** One organiser may register several
+  groups, and `group_name`, `type_of_group`, `school`, `city`, `jobtitle` and
+  `fun_app_registration_code` are single-valued Contact properties. A later
+  submission replaces the Contact's current values, so a Contact's current
+  `fun_app_registration_code` is **not a list of its groups**, and the Contact
+  may describe only the latest submission. Never decide that an older group
+  is missing from HubSpot only because its code differs from the Contact's
+  current value. Check the Contact's property history for
+  `fun_app_registration_code` (HubSpot records each value with a timestamp and
+  source; the Claude HubSpot connector's property-history tool was confirmed
+  to return this for a single record, and the same history is in HubSpot's
+  property-history view) and the form-submission entries in its activity
+  timeline (not verified through the connector). D1 is the canonical record of
+  every group and referral code. Multiple groups per organiser in the CRM
+  (custom objects or associations) is not implemented and would need a
+  product decision.
+- **Retained and lost.** D1 retains the submitted group name, name screening
+  and review state, the referral code, a keyed digest of the organiser email,
+  and ledger state (`sync_state`, attempt count and timestamps). It does not
+  retain the organiser's name, email address, role, city, school, group type,
+  approximate members, intended uses or consent. After the organiser closes the
+  tab, those details exist only in HubSpot (if delivered) or in the organiser's
+  own email to the team: a non-delivered registration cannot be rebuilt from D1.
+- **Activation gate.** Before `SOCIETY_SUBMISSIONS_ENABLED` is enabled for the
+  public, an explicitly authorized operator must complete one successful
+  end-to-end Society registration with a designated test contact through the
+  real production Worker and form. It must return `201` with
+  `synchronization: complete`, leave the D1 row `synced`, and show every
+  forwarded property correctly on the Contact. This submission has not been
+  performed, and the workflow does not enforce it mechanically.
 
 Group-name moderation (`src/groups/moderation.ts`):
 

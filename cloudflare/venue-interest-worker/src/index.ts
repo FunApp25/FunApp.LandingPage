@@ -4,7 +4,12 @@ import {
   generateReferralCode,
   normalizeReferralCode,
 } from './groups/referral-code';
-import { registerGroup, GroupsStorageError, type SyncOutcome } from './groups/registration';
+import {
+  registerGroup,
+  GroupsStorageError,
+  type SyncOutcome,
+  type SynchronizationEvent,
+} from './groups/registration';
 import {
   applyReferralClaim,
   recordReferralClaim,
@@ -566,6 +571,8 @@ async function handleGroupsRequest(
     dependencies.submissionTimeoutMs ?? hubSpotSubmissionTimeoutMs;
   const upstreamFetch = dependencies.upstreamFetch ?? fetch;
   const normalizedEmail = registration.email.trim().toLowerCase();
+  // Coarse provider detail for operator logs: an HTTP status or a failure kind.
+  let providerDetail: string | undefined;
   const hubSpotEndpoint =
     !usesMock && formGuid !== null && hasValidPortalId(portalId)
       ? buildHubSpotEndpoint(portalId, formGuid)
@@ -579,6 +586,8 @@ async function handleGroupsRequest(
         newId: () => crypto.randomUUID(),
         generateReferralCode:
           dependencies.generateReferralCode ?? generateReferralCode,
+        observe: (submissionId, event) =>
+          logGroupSynchronization(submissionId, event, providerDetail, requestId),
         submit: (referralCode) => {
           const fields = societyToHubSpotFields(registration, referralCode);
           if (usesStagingMock) {
@@ -591,6 +600,9 @@ async function handleGroupsRequest(
               fields,
               upstreamFetch,
               submissionTimeoutMs,
+              (detail) => {
+                providerDetail = detail;
+              },
             );
           } else {
             return Promise.resolve('failed');
@@ -638,9 +650,42 @@ async function handleGroupsRequest(
       );
     }
   } catch (error) {
+    logOperatorEvent(
+      error instanceof GroupsStorageError
+        ? 'group_storage_failed'
+        : 'group_registration_unexpected',
+      requestId,
+    );
     return error instanceof GroupsStorageError
       ? errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders)
       : errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+}
+
+/**
+ * Structured, personal-data-free signal for group synchronization trouble.
+ * `submissionId` is a random client UUID that locates the D1 ledger row
+ * (`group_registrations`); no name, email, code or form value is logged.
+ */
+function logGroupSynchronization(
+  submissionId: string,
+  event: SynchronizationEvent,
+  providerDetail: string | undefined,
+  requestId: string,
+): void {
+  if (event.kind === 'claim_failed') {
+    logOperatorEvent('group_sync_claim_failed', requestId, { submissionId });
+  } else if (event.kind === 'outcome_not_recorded') {
+    logOperatorEvent('group_sync_outcome_not_recorded', requestId, {
+      submissionId,
+      outcome: event.outcome,
+      providerDetail,
+    });
+  } else {
+    logOperatorEvent(`group_sync_${event.outcome}`, requestId, {
+      submissionId,
+      providerDetail,
+    });
   }
 }
 
@@ -832,6 +877,7 @@ async function deliverToHubSpot(
   fields: HubSpotField[],
   upstreamFetch: UpstreamFetch,
   timeoutMs: number,
+  observe: (detail: string) => void,
 ): Promise<SyncOutcome> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -844,6 +890,7 @@ async function deliverToHubSpot(
       signal: controller.signal,
     });
 
+    observe(`status_${response.status}`);
     if (response.status === 200) {
       return 'synced';
     } else if (response.status === 400) {
@@ -854,6 +901,7 @@ async function deliverToHubSpot(
       return 'uncertain';
     }
   } catch {
+    observe(controller.signal.aborted ? 'timeout' : 'network_error');
     return 'uncertain';
   } finally {
     clearTimeout(timeout);
@@ -1405,7 +1453,16 @@ interface ReferralAttribution {
 
 /** Structured, personal-data-free signal for operators (Workers Logs). */
 function logReferralEvent(event: string, requestId: string): void {
-  console.error(JSON.stringify({ event: `here_and_now_referral_${event}`, requestId }));
+  logOperatorEvent(`here_and_now_referral_${event}`, requestId);
+}
+
+/** One JSON line for Workers Logs; callers must pass only non-personal fields. */
+function logOperatorEvent(
+  event: string,
+  requestId: string,
+  fields: Record<string, string | undefined> = {},
+): void {
+  console.error(JSON.stringify({ event, requestId, ...fields }));
 }
 
 /**

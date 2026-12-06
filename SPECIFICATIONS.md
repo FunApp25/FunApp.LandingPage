@@ -858,8 +858,10 @@ capabilities as implemented.
   self-reported association. Intent is recorded first as a durable `pending`
   claim (`waitlist_referral_claims`, keyed digest only): if that cannot be
   stored the request fails `503` before any provider call; HubSpot `200`
-  atomically applies it; definite declines abandon it; ambiguous outcomes and
-  post-accept D1 failures leave it `pending` for operator reconciliation
+  atomically applies it; a definite decline abandons a claim only if no earlier
+  attempt was uncertain (a retried `pending` claim becomes `uncertain`, and a
+  later refusal cannot abandon it); ambiguous outcomes and post-accept D1
+  failures leave it `pending` for operator reconciliation
   (README), and the confirmed `204` reports `x-referral-attribution: applied`
   or `pending`. Nothing is sent to HubSpot for it and no membership is implied.
 - The `/groups` and `/societies` pages follow Figma node `3775:28755`: approved
@@ -879,9 +881,23 @@ capabilities as implemented.
   statuses proving non-processing (401, 403, 404, 429) become retryable
   `failed`; timeouts, network errors, 5xx and unrecognised statuses become
   `uncertain`, and 400 becomes `rejected`, both requiring operator
-  reconciliation. `202` means stored with CRM delivery unconfirmed. Exactly-once
-  delivery across D1 and HubSpot is not claimed, and delivery can be retried only
-  by a client replay because D1 holds no personal data to resend.
+  reconciliation. `202` means the group and link exist but CRM delivery is
+  unconfirmed; the thank-you page says so, never claims receipt, offers the
+  working link and asks the organiser to email the team, and has no retry
+  control (a `202` cannot distinguish replayable from permanently non-replayable
+  rows, and a reload discards the draft a replay needs). Each non-synced attempt
+  emits one privacy-safe structured log event (`group_sync_*`: only `requestId`,
+  the random `submissionId`, outcome and a coarse provider detail; replays emit
+  none). Exactly-once delivery across D1 and HubSpot is not claimed. Only
+  `pending` and `failed` rows can be replayed, and only by a client holding the
+  original `submissionId` and draft, which the shipped UI cannot do; D1 holds no
+  organiser details to resend, so recovery of a non-delivered registration is
+  manual (README). HubSpot Contact group properties are single-valued, so a
+  Contact's current values describe only its latest group submission; D1 is the
+  canonical record of every group, and reconciliation must use property or
+  form-submission history, never the current code alone. A successful, explicitly
+  authorized end-to-end Society submission is a production-activation
+  prerequisite and has not been performed.
 - `SOCIETY_SUBMISSIONS_ENABLED` independently gates both group routes in
   production (default disabled; exact `true` required). It requires a valid
   `HUBSPOT_SOCIETY_FORM_GUID` distinct from the other forms, `GROUPS_HMAC_SECRET`

@@ -247,6 +247,44 @@ void main() {
       },
     );
 
+    testWidgets(
+      'Try again is disabled during submission, so a late lookup cannot clear '
+      'the success state or add a referral',
+      (tester) async {
+        setTestSurface(tester, const Size(1440, 1200));
+        final members = _GatedMemberRepository();
+        final groups = FakeGroupRepository(
+          invitation: (code) => found(code, name: 'Hiking Society'),
+        );
+        // The first lookup fails; any retry would now succeed.
+        var lookupsAnswered = 0;
+        final transientThenFound = groups.invitation;
+        groups.invitation = (code) => lookupsAnswered++ == 0
+            ? Future.value(left(GroupInvitationFailure.unavailable))
+            : transientThenFound!(code);
+        await _pump(tester, _route, groups: groups, members: members);
+        expect(find.text(l10n.groupInvitationUnavailable), findsOneWidget);
+
+        await _fill(tester);
+        await _tapSubmit(tester, settle: false);
+        final retry = find.byKey(const Key('groupInvitationNoticeAction'));
+
+        expect(members.submitted, hasLength(1));
+        expect(tester.widget<TextButton>(retry).onPressed, isNull);
+        await tester.tap(retry, warnIfMissed: false);
+        await tester.pump();
+        expect(groups.lookups, hasLength(1));
+
+        members.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('hereAndNowSuccess')), findsOneWidget);
+        expect(members.submitted, hasLength(1));
+        expect(members.submitted.single.referralCode.isNone(), isTrue);
+        expect(groups.lookups, hasLength(1));
+      },
+    );
+
     testWidgets('registration without retrying carries no referral', (
       tester,
     ) async {
@@ -413,7 +451,7 @@ FilledButton _submitButton(WidgetTester tester) => tester.widget<FilledButton>(
   find.byKey(const Key('userSignUpSubmit-hereAndNow')),
 );
 
-Future<void> _fillAndSubmit(WidgetTester tester) async {
+Future<void> _fill(WidgetTester tester) async {
   for (final (key, value) in [
     ('firstNameField-hereAndNow', 'Sam'),
     ('lastNameField-hereAndNow', 'Rivers'),
@@ -425,11 +463,23 @@ Future<void> _fillAndSubmit(WidgetTester tester) async {
     await tester.enterText(find.byKey(Key(key)), value);
   }
   await tester.pump();
+}
+
+Future<void> _tapSubmit(WidgetTester tester, {bool settle = true}) async {
   final submit = find.byKey(const Key('userSignUpSubmit-hereAndNow'));
   await tester.ensureVisible(submit);
   await tester.pumpAndSettle();
   await tester.tap(submit);
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
+
+Future<void> _fillAndSubmit(WidgetTester tester) async {
+  await _fill(tester);
+  await _tapSubmit(tester);
 }
 
 final class _MemberRepository
@@ -442,5 +492,22 @@ final class _MemberRepository
   ) async {
     submitted.add(registration);
     return right(unit);
+  }
+}
+
+/// Keeps the provider answer pending so a submission stays in flight.
+final class _GatedMemberRepository
+    implements HereAndNowRegistrationRepositoryInterface {
+  final submitted = <HereAndNowRegistration>[];
+  final _answer = Completer<Either<AppFailure, Unit>>();
+
+  void complete() => _answer.complete(right(unit));
+
+  @override
+  Future<Either<AppFailure, Unit>> submitHereAndNowRegistration(
+    HereAndNowRegistration registration,
+  ) {
+    submitted.add(registration);
+    return _answer.future;
   }
 }

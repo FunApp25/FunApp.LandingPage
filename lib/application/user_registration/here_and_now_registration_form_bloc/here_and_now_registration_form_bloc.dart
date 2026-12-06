@@ -96,15 +96,26 @@ class HereAndNowRegistrationFormBloc
     state.registration.copyWith(marketingConsent: event.marketingConsent),
   );
 
+  /// A late invitation lookup must neither alter a submission in flight nor
+  /// erase (or re-attribute) a registration that already succeeded.
   void _onReferralCodeChanged(
     _ReferralCodeChanged event,
     Emitter<HereAndNowRegistrationFormState> emit,
-  ) => _emitRegistrationChange(
-    emit,
-    state.registration.copyWith(
-      referralCode: optionOf(ReferralCode.tryParse(event.referralCode)),
-    ),
-  );
+  ) {
+    final succeeded = state.submissionResult.fold(
+      () => false,
+      (result) => result.isRight(),
+    );
+
+    if (!state.isSubmitting && !succeeded) {
+      _emitRegistrationChange(
+        emit,
+        state.registration.copyWith(
+          referralCode: optionOf(ReferralCode.tryParse(event.referralCode)),
+        ),
+      );
+    }
+  }
 
   Future<void> _onSubmitted(
     _Submitted event,

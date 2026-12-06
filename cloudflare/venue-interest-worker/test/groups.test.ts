@@ -896,6 +896,140 @@ describe('D1 and HubSpot partial failures', () => {
   });
 });
 
+describe('group synchronization observability', () => {
+  const spyOnLogs = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const logged = (spy: ReturnType<typeof spyOnLogs>) =>
+    spy.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, string>);
+
+  it.each([
+    ['HubSpot definitively rejects the form', () => upstream(400), 'group_sync_rejected', 'rejected', 'status_400'],
+    ['HubSpot throttles', () => upstream(429), 'group_sync_failed', 'failed', 'status_429'],
+    ['the form GUID is unknown', () => upstream(404), 'group_sync_failed', 'failed', 'status_404'],
+    ['HubSpot has a service failure', () => upstream(503), 'group_sync_uncertain', 'uncertain', 'status_503'],
+    [
+      'the network fails',
+      () => vi.fn<UpstreamFetch>(async () => { throw new TypeError('network'); }),
+      'group_sync_uncertain',
+      'uncertain',
+      'network_error',
+    ],
+  ])('logs one privacy-safe event, and returns 202, when %s', async (_name, provider, event, state, detail) => {
+    const spy = spyOnLogs();
+    const response = await register(universityRegistration, { fetch: provider() });
+    const events = logged(spy);
+
+    expect(response.status).toBe(202);
+    expect(await syncState()).toBe(state);
+    expect(events).toEqual([
+      { event, requestId: expect.any(String), submissionId: submissionA, providerDetail: detail },
+    ]);
+    const text = spy.mock.calls.map(([line]) => String(line)).join('\n');
+    for (const forbidden of [
+      'Alex', 'Morgan', 'organiser@example.com', 'Synthetic Hiking Society', 'Synthetic University',
+      'Leeds', 'Chair', hmacSecret, 'hidden',
+    ]) {
+      expect(text).not.toContain(forbidden);
+    }
+    spy.mockRestore();
+  });
+
+  it('logs a provider timeout as uncertain with a timeout detail', async () => {
+    const spy = spyOnLogs();
+    const hanging = vi.fn<UpstreamFetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    await register(registration, { fetch: hanging, deps: { submissionTimeoutMs: 5 } });
+
+    expect(logged(spy)).toMatchObject([{ event: 'group_sync_uncertain', providerDetail: 'timeout' }]);
+    spy.mockRestore();
+  });
+
+  it('does not log again when a non-replayable row is replayed', async () => {
+    const spy = spyOnLogs();
+    const fetchMock = upstream(400);
+    await register(registration, { fetch: fetchMock });
+    await register(registration, { fetch: fetchMock });
+    await register(registration, { fetch: fetchMock });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(logged(spy)).toHaveLength(1);
+    spy.mockRestore();
+  });
+
+  it('logs nothing for a confirmed registration or its replay', async () => {
+    const spy = spyOnLogs();
+    await register(registration);
+    await register(registration);
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('logs each failed replay of a retryable row but not the recovery', async () => {
+    const spy = spyOnLogs();
+    const fetchMock = vi.fn<UpstreamFetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    await register(registration, { fetch: fetchMock });
+    await register(registration, { fetch: fetchMock });
+    const recovered = await register(registration, { fetch: fetchMock });
+
+    expect(recovered.status).toBe(200);
+    expect(logged(spy).map((entry) => entry.event)).toEqual(['group_sync_failed', 'group_sync_failed']);
+    spy.mockRestore();
+  });
+
+  it('logs when the attempt cannot be claimed', async () => {
+    const spy = spyOnLogs();
+    const flaky = failingDb((query) => query.includes("SET sync_state = 'submitting'"));
+    await register(registration, { env: { ...productionEnv, GROUPS_DB: flaky } });
+
+    expect(logged(spy)).toMatchObject([{ event: 'group_sync_claim_failed', submissionId: submissionA }]);
+    spy.mockRestore();
+  });
+
+  it('logs when HubSpot answered but the outcome could not be recorded', async () => {
+    const spy = spyOnLogs();
+    const flaky = failingDb((query) => query.includes('sync_state = ?'));
+    await register(registration, { env: { ...productionEnv, GROUPS_DB: flaky } });
+
+    expect(logged(spy)).toMatchObject([
+      { event: 'group_sync_outcome_not_recorded', outcome: 'synced', providerDetail: 'status_200' },
+    ]);
+    spy.mockRestore();
+  });
+
+  it('logs a storage failure without any registration data', async () => {
+    const spy = spyOnLogs();
+    const broken = {
+      prepare: (query: string) => db.prepare(query),
+      batch: async () => { throw new Error('D1_ERROR: simulated outage'); },
+    };
+    const response = await register(registration, { env: { ...productionEnv, GROUPS_DB: broken } });
+
+    expect(response.status).toBe(503);
+    expect(logged(spy)).toEqual([{ event: 'group_storage_failed', requestId: expect.any(String) }]);
+    spy.mockRestore();
+  });
+
+  it.each([400, 502])('never resubmits a non-replayable row (%s) and keeps its submission ID', async (status) => {
+    const fetchMock = upstream(status);
+    const first = await register(registration, { fetch: fetchMock });
+    const replay = await register(registration, { fetch: fetchMock });
+
+    expect(first.status).toBe(202);
+    expect(replay.status).toBe(202);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await rows('SELECT submission_id FROM group_registrations')).toEqual([
+      { submission_id: submissionA },
+    ]);
+  });
+});
+
 describe('loopback and staging adapters', () => {
   const localEnv: Env = {
     ...productionEnv,
@@ -1343,6 +1477,92 @@ describe('Here & Now referral attribution over HTTP', () => {
 
     expect(retry.headers.get('x-referral-attribution')).toBe('applied');
     expect(await claims()).toMatchObject([{ state: 'applied', attempts: 2 }]);
+  });
+
+  it.each([
+    ['400', 400, 422],
+    ['429', 429, 429],
+  ])('keeps an earlier uncertain outcome visible when a retry is then refused with %s', async (_name, status, expected) => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(503) });
+    const retry = await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(status) });
+
+    expect(retry.status).toBe(expected);
+    expect(await claims()).toMatchObject([{ state: 'pending', outcome: 'uncertain', attempts: 2 }]);
+    expect(
+      await rows("SELECT * FROM waitlist_referral_claims WHERE state = 'pending' ORDER BY created_at"),
+    ).toHaveLength(1);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+    spy.mockRestore();
+  });
+
+  it('applies a claim that was uncertain and is then accepted', async () => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(503) });
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+    const accepted = await joinWaitlist({ ...member, referralCode: code });
+
+    expect(accepted.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted', attempts: 3 }]);
+    expect(await attribution()).toMatchObject([{ code }]);
+    spy.mockRestore();
+  });
+
+  it('treats an earlier crash or D1 failure after acceptance as uncertain on the next attempt', async () => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await joinWaitlist(
+      { ...member, referralCode: code },
+      {
+        env: { ...hereAndNowEnv, GROUPS_DB: failingDb((query) => query.includes('INSERT INTO waitlist_registrants')) },
+      },
+    );
+    expect(await claims()).toMatchObject([{ state: 'pending', outcome: 'unknown' }]);
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+
+    expect(await claims()).toMatchObject([{ state: 'pending', outcome: 'uncertain', attempts: 2 }]);
+    spy.mockRestore();
+  });
+
+  it('abandons only a claim with no earlier uncertainty, and a fresh attempt after abandonment', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(429) });
+    expect(await claims()).toMatchObject([{ state: 'abandoned', outcome: 'rejected', attempts: 1 }]);
+
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+    expect(await claims()).toMatchObject([{ state: 'abandoned', outcome: 'rejected', attempts: 2 }]);
+    expect(await rows("SELECT * FROM waitlist_referral_claims WHERE state = 'pending'")).toHaveLength(0);
+  });
+
+  it('never changes an applied claim when a later attempt is refused or uncertain', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code });
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(503) });
+
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted', attempts: 3 }]);
+  });
+
+  it('keeps concurrent attempts conservative: a refusal cannot abandon a claim another attempt may satisfy', async () => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const responses = await Promise.all([
+      joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) }),
+      joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) }),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([422, 422]);
+    const [claim] = await claims();
+    expect(claim.attempts).toBe(2);
+    expect(['pending', 'abandoned']).toContain(claim.state);
+    if (claim.state === 'abandoned') {
+      expect(claim.outcome).toBe('rejected');
+    } else {
+      expect(claim.outcome).toBe('uncertain');
+    }
+    spy.mockRestore();
   });
 
   it('is explicit and recoverable when D1 fails after HubSpot accepted', async () => {

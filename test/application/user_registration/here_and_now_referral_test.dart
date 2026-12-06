@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fun_app_landing_page/application/user_registration/here_and_now_registration_form_bloc/here_and_now_registration_form_bloc.dart';
@@ -96,6 +98,85 @@ void main() {
       await bloc.close();
     });
 
+    group('late invitation events', () {
+      HereAndNowRegistrationFormBloc filledBloc(
+        HereAndNowRegistrationRepositoryInterface repository,
+      ) => HereAndNowRegistrationFormBloc(repository)
+        ..add(const HereAndNowRegistrationFormEvent.firstNameChanged('Sam'))
+        ..add(const HereAndNowRegistrationFormEvent.lastNameChanged('Rivers'))
+        ..add(
+          const HereAndNowRegistrationFormEvent.emailChanged(
+            'member@example.com',
+          ),
+        )
+        ..add(const HereAndNowRegistrationFormEvent.ageChanged('24'));
+
+      test('a code resolved during submission changes nothing', () async {
+        final repository = _GatedRepository();
+        final bloc = filledBloc(repository)
+          ..add(const HereAndNowRegistrationFormEvent.submitted());
+        await bloc.stream.firstWhere((s) => s.isSubmitting);
+
+        bloc.add(
+          const HereAndNowRegistrationFormEvent.referralCodeChanged(validCode),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(bloc.state.isSubmitting, isTrue);
+        expect(bloc.state.registration.referralCode.isNone(), isTrue);
+
+        repository.complete(right(unit));
+        await bloc.stream.firstWhere((s) => s.submissionResult.isSome());
+
+        expect(
+          bloc.state.submissionResult,
+          some(right<AppFailure, Unit>(unit)),
+        );
+        expect(repository.submitted, hasLength(1));
+        expect(repository.submitted.single.referralCode.isNone(), isTrue);
+        await bloc.close();
+      });
+
+      test('a code arriving after success keeps the confirmation', () async {
+        final repository = _Repository();
+        final bloc = filledBloc(repository)
+          ..add(const HereAndNowRegistrationFormEvent.submitted());
+        await bloc.stream.firstWhere((s) => s.submissionResult.isSome());
+
+        bloc.add(
+          const HereAndNowRegistrationFormEvent.referralCodeChanged(validCode),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          bloc.state.submissionResult,
+          some(right<AppFailure, Unit>(unit)),
+        );
+        expect(bloc.state.registration.referralCode.isNone(), isTrue);
+        expect(repository.submitted, hasLength(1));
+        await bloc.close();
+      });
+
+      test('a code is still applied after a failed submission', () async {
+        final repository = _Repository(failure: const AppFailure.unexpected());
+        final bloc = filledBloc(repository)
+          ..add(const HereAndNowRegistrationFormEvent.submitted());
+        await bloc.stream.firstWhere((s) => s.submissionResult.isSome());
+
+        bloc.add(
+          const HereAndNowRegistrationFormEvent.referralCodeChanged(validCode),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          bloc.state.registration.referralCode.map((c) => c.value),
+          some(validCode),
+        );
+        expect(bloc.state.submissionResult.isNone(), isTrue);
+        await bloc.close();
+      });
+    });
+
     test('submits only the currently retained code', () async {
       final repository = _Repository();
       final bloc = HereAndNowRegistrationFormBloc(repository)
@@ -121,6 +202,9 @@ void main() {
 }
 
 final class _Repository implements HereAndNowRegistrationRepositoryInterface {
+  _Repository({this.failure});
+
+  final AppFailure? failure;
   final submitted = <HereAndNowRegistration>[];
 
   @override
@@ -128,6 +212,24 @@ final class _Repository implements HereAndNowRegistrationRepositoryInterface {
     HereAndNowRegistration registration,
   ) async {
     submitted.add(registration);
-    return right(unit);
+    final error = failure;
+    return error == null ? right(unit) : left(error);
+  }
+}
+
+/// Holds the provider answer until [complete] so a request stays in flight.
+final class _GatedRepository
+    implements HereAndNowRegistrationRepositoryInterface {
+  final submitted = <HereAndNowRegistration>[];
+  final _answer = Completer<Either<AppFailure, Unit>>();
+
+  void complete(Either<AppFailure, Unit> result) => _answer.complete(result);
+
+  @override
+  Future<Either<AppFailure, Unit>> submitHereAndNowRegistration(
+    HereAndNowRegistration registration,
+  ) {
+    submitted.add(registration);
+    return _answer.future;
   }
 }
