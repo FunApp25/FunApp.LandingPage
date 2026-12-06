@@ -960,7 +960,7 @@ values and are sent unchanged):
 | `firstName`, `lastName` | `firstname`, `lastname` | Required, up to 256. |
 | `role` | `jobtitle` | Required plain text, up to 256. The client field stays `role`; only the HubSpot destination is the standard Job Title property. |
 | `email` | `email` | Required, validated. |
-| `approximateMembers` | `approximate_members` | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. **Unresolved blocker:** the portal no longer exposes `approximate_members` (checked 2026-12-06) and no replacement is identified. The Worker still sends it unchanged. Do not enable live Group submissions until the HubSpot owner decides the destination. |
+| `approximateMembers` | none (not forwarded) | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. Validated and part of the idempotency digest, but **intentionally omitted from the HubSpot submission** (approved decision; the portal has no matching property). It is not otherwise persisted and cannot be recovered retrospectively. A mapping may be added if a suitable property is approved. |
 | `intendedUses` | `what_would_you_like_fun_app_for` | Optional array of distinct values from `Run events`, `Find new members`, `Promote socials`, `Venue discounts`; unknown values are `400`. Sent as one field joined with `;` and no spaces (HubSpot's multiple-checkbox format). |
 | `marketingConsent` | `marketing_consent` | Required boolean (the existing opt-in semantics): sent as `true` or `false`. |
 
@@ -1267,9 +1267,9 @@ Manual and external requirements that this repository cannot satisfy:
   2026-12-06, replacing the earlier `funapp_*` names). Form membership is **not
   verified**: the connected tooling cannot read HubSpot Forms. Confirm that the
   Venue form includes `firstname`, `lastname`, `mobilephone` and `role`; and that
-  the society form includes every field in the table above (with `jobtitle` and
-  `fun_app_registration_code`), its consent configuration and its GUID. Resolve
-  the `approximate_members` blocker above. Only `fun_app_registration_code` is
+  the society form includes every forwarded field in the table above (with
+  `jobtitle` and `fun_app_registration_code`; not `approximateMembers`), its
+  consent configuration and its GUID. Only `fun_app_registration_code` is
   used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
   must not be populated until a mirroring contract is approved (see
   SPECIFICATIONS.md). No live HubSpot submission has been exercised.

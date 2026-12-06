@@ -305,7 +305,6 @@ describe('society field contract and HubSpot mapping', () => {
       { name: 'lastname', value: 'Morgan' },
       { name: 'jobtitle', value: 'Chair' },
       { name: 'email', value: 'organiser@example.com' },
-      { name: 'approximate_members', value: '25 to 100' },
       { name: 'what_would_you_like_fun_app_for', value: 'Run events;Venue discounts' },
       { name: 'marketing_consent', value: 'true' },
       { name: 'fun_app_registration_code', value: referralCode },
@@ -346,13 +345,30 @@ describe('society field contract and HubSpot mapping', () => {
   });
 
   it.each(['Under 25', '25 to 100', '100 to 300', '300 plus'])(
-    'passes the canonical membership size %s through unchanged',
+    'accepts the canonical membership size %s but never forwards it to HubSpot',
     async (size) => {
       const { response, fields } = await sentFields({ ...registration, approximateMembers: size });
       expect(response.status).toBe(201);
-      expect(asRecord(fields).approximate_members).toBe(size);
+      expect(fields.length).toBeGreaterThan(0);
+      expect(fields.map((entry) => entry.name)).not.toContain('approximate_members');
+      expect(fields.map((entry) => entry.value)).not.toContain(size);
     },
   );
+
+  it('accepts a registration without a membership size and sends the same fields', async () => {
+    const without = await sentFields(registration);
+    const withSize = await sentFields({
+      ...registration,
+      submissionId: submissionB,
+      approximateMembers: '25 to 100',
+    });
+
+    expect(without.response.status).toBe(201);
+    expect(withSize.response.status).toBe(201);
+    expect(without.fields.filter((entry) => entry.name !== 'fun_app_registration_code')).toEqual(
+      withSize.fields.filter((entry) => entry.name !== 'fun_app_registration_code'),
+    );
+  });
 
   it.each([
     'Sports club',
@@ -478,7 +494,7 @@ describe('society field contract and HubSpot mapping', () => {
     expect((await register(universityRegistration, { fetch: fetchMock })).status).toBe(200);
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1]?.body as string));
     expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[0].fields).toHaveLength(12);
+    expect(bodies[0].fields).toHaveLength(11);
   });
 
   it('stores only the group name and keyed digests in D1', async () => {

@@ -808,14 +808,17 @@ capabilities as implemented.
   `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
   properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
-  `lastname`, `jobtitle` (from `role`), `email`, `approximate_members`
-  (unresolved: no longer in the portal),
+  `lastname`, `jobtitle` (from `role`), `email`,
   `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
   `fun_app_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
   `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
   group`, `Social group` or `Other`; `school` is required only for `University
-  society` and rejected for other types; `approximateMembers` is one of `Under
-  25`, `25 to 100`, `100 to 300`, `300 plus`; `intendedUses` is a set drawn from `Run events`,
+  society` and rejected for other types; `approximateMembers` is optional, one
+  of `Under 25`, `25 to 100`, `100 to 300`, `300 plus`, remains a visible form
+  field and is validated and included in the idempotency comparison, but is
+  intentionally not sent to HubSpot (no matching property exists), not
+  otherwise persisted and not recoverable retrospectively; a mapping may be
+  added if a suitable property is approved; `intendedUses` is a set drawn from `Run events`,
   `Find new members`, `Promote socials` and `Venue discounts`, sent as one
   semicolon-joined value with no spaces. `group_name`, `school`, `role` and
   `city` are plain text. Request values are
@@ -1104,11 +1107,6 @@ capabilities as implemented.
   (`firstname`, `lastname`, `mobilephone`, `role`) and the society form
   (including `jobtitle`, `fun_app_registration_code`), required fields, and
   consent configuration; the connected tooling cannot read Forms.
-- **Blocker for live Group submissions:** `approximate_members` no longer exists
-  in HubSpot and has no identified replacement. The Worker and the approved
-  Flutter field/values are unchanged. The HubSpot owner must choose a
-  destination (or approve dropping the field) before enablement; the custom
-  property must not be recreated without authorization given the portal limit.
 - Mirroring the Here & Now original referral into
   `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
   submission overwrites contact properties and runs before D1 settles the

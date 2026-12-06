@@ -788,12 +788,9 @@ function societyToHubSpotFields(
     field('email', registration.email),
   );
 
-  if (registration.approximateMembers !== undefined) {
-    // BLOCKER: HubSpot no longer exposes `approximate_members` (verified
-    // 2026-12-06) and has no identified replacement. Unchanged until the HubSpot
-    // owner decides; do not enable live Group submissions before that.
-    fields.push(field('approximate_members', registration.approximateMembers));
-  }
+  // `approximateMembers` is validated and part of the idempotency digest but
+  // deliberately not forwarded: HubSpot has no matching property (removed
+  // 2026-12-06). Add a mapping here only if a suitable property is approved.
 
   if (registration.intendedUses.length > 0) {
     // One field, semicolon-joined without spaces: HubSpot's multiple-checkbox format.
