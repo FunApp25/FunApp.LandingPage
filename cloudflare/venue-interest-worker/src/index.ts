@@ -1,4 +1,11 @@
 import { hubSpotCountryValues } from './hubspot-country-values';
+import { keyedDigest } from './groups/identifiers';
+import {
+  generateReferralCode,
+  normalizeReferralCode,
+} from './groups/referral-code';
+import { registerGroup, GroupsStorageError, type SyncOutcome } from './groups/registration';
+import { resolveActiveGroup, type D1Like } from './groups/repository';
 
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -10,6 +17,11 @@ export interface Env {
   HUBSPOT_FORM_GUID?: string;
   HUBSPOT_HERE_AND_NOW_FORM_GUID?: string;
   HUBSPOT_FOUNDING_FRIEND_FORM_GUID?: string;
+  HUBSPOT_SOCIETY_FORM_GUID?: string;
+  SOCIETY_SUBMISSIONS_ENABLED?: string;
+  GROUPS_DB?: D1Like;
+  /** Server-only key for email and payload digests. Permanent once groups exist. */
+  GROUPS_HMAC_SECRET?: string;
   REGISTRATION_SUBMISSIONS_ENABLED?: string;
   HERE_AND_NOW_SUBMISSIONS_ENABLED?: string;
   FOUNDING_FRIEND_SUBMISSIONS_ENABLED?: string;
@@ -28,11 +40,15 @@ export interface WorkerDependencies {
   submissionTimeoutMs?: number;
   registrationRateLimiter?: RateLimiter;
   registrationProvider?: 'hubspot' | 'staging_mock';
+  generateReferralCode?: () => string;
+  now?: () => number;
 }
 
 const venueEndpointPath = '/api/venue-interest';
 const hereAndNowEndpointPath = '/api/registrations/here-and-now';
 const foundingFriendEndpointPath = '/api/registrations/founding-friend';
+const societyEndpointPath = '/api/registrations/society';
+const groupLookupPathPattern = /^\/api\/groups\/([^/]+)$/;
 const maxRequestBodyBytes = 16 * 1024;
 const hubSpotSubmissionTimeoutMs = 10_000;
 
@@ -62,6 +78,46 @@ const hereAndNowAllowedFields = new Set(registrationSharedFields);
 const foundingFriendAllowedFields = new Set([
   ...registrationSharedFields,
   'country',
+]);
+const societyAllowedFields = new Set([
+  'submissionId',
+  'typeOfGroup',
+  'groupName',
+  'school',
+  'city',
+  'firstName',
+  'lastName',
+  'role',
+  'email',
+  'approximateMembers',
+  'intendedUses',
+  'marketingConsent',
+]);
+// Canonical HubSpot option values (verified against the portal), sent
+// unchanged. `school`, `role`, `group_name` and `city` are plain text.
+const universitySocietyType = 'University society';
+const typeOfGroupValues = new Set([
+  universitySocietyType,
+  'Sports club',
+  'Fitness group',
+  'Hobby club',
+  'Community group',
+  'Volunteering group',
+  'Faith or cultural group',
+  'Social group',
+  'Other',
+]);
+const intendedUseValues = new Set([
+  'Run events',
+  'Find new members',
+  'Promote socials',
+  'Venue discounts',
+]);
+const approximateMembersValues = new Set([
+  'Under 25',
+  '25 to 100',
+  '100 to 300',
+  '300 plus',
 ]);
 const genderValues = new Set([
   'Man',
@@ -120,9 +176,27 @@ interface HubSpotField {
 
 type RegistrationWorkflow = 'here-and-now' | 'founding-friend';
 
+interface SocietyRegistration {
+  submissionId: string;
+  typeOfGroup: string;
+  groupName: string;
+  /** Required for, and only accepted with, the University society type. */
+  school?: string;
+  city?: string;
+  firstName: string;
+  lastName: string;
+  role: string;
+  email: string;
+  approximateMembers?: string;
+  intendedUses: string[];
+  marketingConsent: boolean;
+}
+
 type Endpoint =
   | { kind: 'venue' }
-  | { kind: 'registration'; workflow: RegistrationWorkflow };
+  | { kind: 'registration'; workflow: RegistrationWorkflow }
+  | { kind: 'society' }
+  | { kind: 'group-lookup'; code: string };
 
 type RegistrationAvailability = 'enabled' | 'disabled' | 'invalid';
 
@@ -141,16 +215,28 @@ export async function handleRequest(
     return errorResponse(404, 'not_found', requestId);
   } else if (
     request.method === 'OPTIONS' &&
-    endpoint.kind === 'registration' &&
+    endpoint.kind !== 'venue' &&
     corsHeaders !== null
   ) {
     return new Response(null, { status: 204, headers: corsHeaders });
-  } else if (request.method !== 'POST') {
+  }
+
+  const allowedMethod = endpoint.kind === 'group-lookup' ? 'GET' : 'POST';
+  if (request.method !== allowedMethod) {
     return errorResponse(
       405,
       'method_not_allowed',
       requestId,
-      { Allow: 'POST' },
+      { Allow: allowedMethod },
+      corsHeaders,
+    );
+  } else if (endpoint.kind === 'society' || endpoint.kind === 'group-lookup') {
+    return handleGroupsRequest(
+      request,
+      endpoint,
+      env,
+      dependencies,
+      requestId,
       corsHeaders,
     );
   }
@@ -340,6 +426,398 @@ export const worker = {
 
 export default worker;
 
+type GroupsEndpoint = Extract<Endpoint, { kind: 'society' | 'group-lookup' }>;
+
+/** Group registration and public code resolution, backed by D1. */
+async function handleGroupsRequest(
+  request: Request,
+  endpoint: GroupsEndpoint,
+  env: Env,
+  dependencies: WorkerDependencies,
+  requestId: string,
+  corsHeaders: Headers | null,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const usesStagingMock = dependencies.registrationProvider === 'staging_mock';
+  const usesMock = usesStagingMock || isLoopbackHostname(url.hostname);
+  const availability = registrationAvailability(
+    usesMock
+      ? env.REGISTRATION_SUBMISSIONS_ENABLED
+      : env.SOCIETY_SUBMISSIONS_ENABLED,
+  );
+  const db = env.GROUPS_DB;
+  const rateLimiter =
+    dependencies.registrationRateLimiter ?? env.REGISTRATION_RATE_LIMITER;
+  const formGuid = societyFormGuid(env);
+  const secret = env.GROUPS_HMAC_SECRET;
+
+  if (availability === 'disabled') {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  } else if (
+    availability === 'invalid' ||
+    !hasValidMockConfiguration(env, url) ||
+    db === undefined ||
+    rateLimiter === undefined ||
+    (endpoint.kind === 'society' &&
+      (typeof secret !== 'string' ||
+        secret.length < 32 ||
+        (!usesMock && (formGuid === null || !hasValidPortalId(env.HUBSPOT_PORTAL_ID)))))
+  ) {
+    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+
+  let rateLimitSucceeded: boolean;
+  try {
+    // One bucket per route and IP: a per-code key would not slow enumeration.
+    const rateLimitResult = await rateLimiter.limit({
+      key: registrationRateLimitKey(
+        request,
+        endpoint.kind === 'society' ? societyEndpointPath : '/api/groups',
+      ),
+    });
+    rateLimitSucceeded = rateLimitResult.success;
+  } catch {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+
+  if (!rateLimitSucceeded) {
+    return errorResponse(429, 'rate_limited', requestId, {}, corsHeaders);
+  } else if (endpoint.kind === 'group-lookup') {
+    return resolveGroup(db, endpoint.code, requestId, corsHeaders);
+  } else if (!isJsonContentType(request.headers.get('content-type'))) {
+    return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+  }
+
+  let registration: SocietyRegistration;
+  try {
+    registration = parseSocietyRegistration(await readLimitedBody(request));
+  } catch (error) {
+    if (
+      error instanceof InvalidRequestError ||
+      error instanceof RequestBodyTooLargeError
+    ) {
+      return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+    } else {
+      return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+    }
+  }
+
+  const portalId = env.HUBSPOT_PORTAL_ID;
+  const submissionTimeoutMs =
+    dependencies.submissionTimeoutMs ?? hubSpotSubmissionTimeoutMs;
+  const upstreamFetch = dependencies.upstreamFetch ?? fetch;
+  const normalizedEmail = registration.email.trim().toLowerCase();
+  const hubSpotEndpoint =
+    !usesMock && formGuid !== null && hasValidPortalId(portalId)
+      ? buildHubSpotEndpoint(portalId, formGuid)
+      : null;
+
+  try {
+    const result = await registerGroup(
+      {
+        db,
+        now: dependencies.now ?? Date.now,
+        newId: () => crypto.randomUUID(),
+        generateReferralCode:
+          dependencies.generateReferralCode ?? generateReferralCode,
+        submit: (referralCode) => {
+          const fields = societyToHubSpotFields(registration, referralCode);
+          if (usesStagingMock) {
+            return Promise.resolve('synced');
+          } else if (usesMock) {
+            return Promise.resolve(localMockOutcome(env.HUBSPOT_MOCK_SCENARIO));
+          } else if (hubSpotEndpoint !== null) {
+            return deliverToHubSpot(
+              hubSpotEndpoint,
+              fields,
+              upstreamFetch,
+              submissionTimeoutMs,
+            );
+          } else {
+            return Promise.resolve('failed');
+          }
+        },
+      },
+      {
+        submissionId: registration.submissionId,
+        groupName: registration.groupName,
+        emailHmac: await keyedDigest(secret as string, 'email-v1', normalizedEmail),
+        payloadHmac: await keyedDigest(
+          secret as string,
+          'group-registration-v2',
+          // Every submitted field, so any change to a reused submissionId is a
+          // conflict. Selections are order-insensitive.
+          JSON.stringify([
+            registration.typeOfGroup,
+            registration.groupName,
+            registration.school ?? null,
+            registration.city ?? null,
+            registration.firstName,
+            registration.lastName,
+            registration.role,
+            normalizedEmail,
+            registration.approximateMembers ?? null,
+            [...registration.intendedUses].sort(),
+            registration.marketingConsent,
+          ]),
+        ),
+      },
+    );
+
+    if (result.kind === 'conflict') {
+      return errorResponse(409, 'submission_conflict', requestId, {}, corsHeaders);
+    } else if (result.kind === 'name_rejected') {
+      return errorResponse(400, 'group_name_not_allowed', requestId, {}, corsHeaders);
+    } else {
+      return jsonResponse(
+        result.synchronization === 'pending' ? 202 : result.created ? 201 : 200,
+        {
+          referralCode: result.referralCode,
+          synchronization: result.synchronization,
+        },
+        corsHeaders,
+      );
+    }
+  } catch (error) {
+    return error instanceof GroupsStorageError
+      ? errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders)
+      : errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+}
+
+async function resolveGroup(
+  db: D1Like,
+  rawCode: string,
+  requestId: string,
+  corsHeaders: Headers | null,
+): Promise<Response> {
+  const code = normalizeReferralCode(rawCode);
+
+  if (code === null) {
+    return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+  }
+
+  try {
+    const group = await resolveActiveGroup(db, code);
+    return group === null
+      ? errorResponse(404, 'not_found', requestId, {}, corsHeaders)
+      : jsonResponse(
+          200,
+          { referralCode: group.referralCode, displayName: group.displayName },
+          corsHeaders,
+        );
+  } catch {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+}
+
+function societyFormGuid(env: Env): string | null {
+  const formGuid = env.HUBSPOT_SOCIETY_FORM_GUID;
+  const otherForms = [
+    venueFormGuid(env),
+    env.HUBSPOT_HERE_AND_NOW_FORM_GUID,
+    env.HUBSPOT_FOUNDING_FRIEND_FORM_GUID,
+  ];
+
+  if (
+    typeof formGuid === 'string' &&
+    guidPattern.test(formGuid) &&
+    !otherForms.some(
+      (other) =>
+        typeof other === 'string' &&
+        other.toLowerCase() === formGuid.toLowerCase(),
+    )
+  ) {
+    return formGuid;
+  } else {
+    return null;
+  }
+}
+
+function parseSocietyRegistration(body: string): SocietyRegistration {
+  const parsed = parseJsonObject(body, societyAllowedFields);
+  const submissionId = requiredSingleLineText(parsed, 'submissionId', 36);
+  const typeOfGroup = requiredSingleLineText(parsed, 'typeOfGroup', 64);
+  const groupName = requiredSingleLineText(parsed, 'groupName', 120);
+  const school = optionalSingleLineText(parsed, 'school', 256);
+  const city = optionalSingleLineText(parsed, 'city', 256);
+  const firstName = requiredSingleLineText(parsed, 'firstName', 256);
+  const lastName = requiredSingleLineText(parsed, 'lastName', 256);
+  const role = requiredSingleLineText(parsed, 'role', 256);
+  const email = requiredSingleLineText(parsed, 'email', 254);
+  const approximateMembers = optionalSingleLineText(
+    parsed,
+    'approximateMembers',
+    32,
+  );
+  const intendedUses = optionalIntendedUses(parsed);
+  const marketingConsent = requiredBoolean(parsed, 'marketingConsent');
+  const isUniversity = typeOfGroup === universitySocietyType;
+
+  if (!guidPattern.test(submissionId) || !registrationEmailPattern.test(email)) {
+    throw new InvalidRequestError();
+  } else if (!typeOfGroupValues.has(typeOfGroup)) {
+    throw new InvalidRequestError();
+  } else if (
+    (isUniversity && school === undefined) ||
+    (!isUniversity && school !== undefined)
+  ) {
+    throw new InvalidRequestError();
+  } else if (
+    approximateMembers !== undefined &&
+    !approximateMembersValues.has(approximateMembers)
+  ) {
+    throw new InvalidRequestError();
+  } else {
+    return {
+      submissionId: submissionId.toLowerCase(),
+      typeOfGroup,
+      groupName,
+      school,
+      city,
+      firstName,
+      lastName,
+      role,
+      email,
+      approximateMembers,
+      intendedUses,
+      marketingConsent,
+    };
+  }
+}
+
+/** Absent or empty means none; entries are distinct canonical HubSpot options. */
+function optionalIntendedUses(body: Record<string, unknown>): string[] {
+  const value = body.intendedUses;
+
+  if (value === undefined) {
+    return [];
+  } else if (
+    !Array.isArray(value) ||
+    value.some(
+      (entry) => typeof entry !== 'string' || !intendedUseValues.has(entry),
+    ) ||
+    new Set(value).size !== value.length
+  ) {
+    throw new InvalidRequestError();
+  } else {
+    return value as string[];
+  }
+}
+
+function societyToHubSpotFields(
+  registration: SocietyRegistration,
+  referralCode: string,
+): HubSpotField[] {
+  const fields = [
+    field('type_of_group', registration.typeOfGroup),
+    field('group_name', registration.groupName),
+  ];
+
+  if (registration.school !== undefined) {
+    fields.push(field('school', registration.school));
+  }
+
+  if (registration.city !== undefined) {
+    fields.push(field('city', registration.city));
+  }
+
+  fields.push(
+    field('firstname', registration.firstName),
+    field('lastname', registration.lastName),
+    field('role', registration.role),
+    field('email', registration.email),
+  );
+
+  if (registration.approximateMembers !== undefined) {
+    fields.push(field('approximate_members', registration.approximateMembers));
+  }
+
+  if (registration.intendedUses.length > 0) {
+    // One field, semicolon-joined without spaces: HubSpot's multiple-checkbox format.
+    fields.push(
+      field(
+        'what_would_you_like_fun_app_for',
+        registration.intendedUses.join(';'),
+      ),
+    );
+  }
+
+  fields.push(
+    field('marketing_consent', registration.marketingConsent.toString()),
+    field('funapp_group_registration_code', referralCode),
+  );
+
+  return fields;
+}
+
+function localMockOutcome(scenario: string | undefined): SyncOutcome {
+  if (scenario === 'success') {
+    return 'synced';
+  } else if (scenario === 'provider_rejection') {
+    return 'rejected';
+  } else if (scenario === 'rate_limited') {
+    return 'failed';
+  } else {
+    return 'uncertain';
+  }
+}
+
+/**
+ * One attempt, never retried here. Only statuses that prove HubSpot did not
+ * process the submission are `failed`; timeouts, network errors, 5xx and
+ * unrecognised statuses are `uncertain`.
+ */
+async function deliverToHubSpot(
+  endpoint: URL,
+  fields: HubSpotField[],
+  upstreamFetch: UpstreamFetch,
+  timeoutMs: number,
+): Promise<SyncOutcome> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await upstreamFetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fields }),
+      signal: controller.signal,
+    });
+
+    if (response.status === 200) {
+      return 'synced';
+    } else if (response.status === 400) {
+      return 'rejected';
+    } else if ([401, 403, 404, 429].includes(response.status)) {
+      return 'failed';
+    } else {
+      return 'uncertain';
+    }
+  } catch {
+    return 'uncertain';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function jsonResponse(
+  status: number,
+  body: Record<string, string | null>,
+  corsHeaders: Headers | null,
+): Response {
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+
+  if (corsHeaders !== null) {
+    corsHeaders.forEach((value, name) => headers.set(name, value));
+  }
+
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
 function endpointForPath(pathname: string): Endpoint | null {
   if (pathname === venueEndpointPath) {
     return { kind: 'venue' };
@@ -347,6 +825,13 @@ function endpointForPath(pathname: string): Endpoint | null {
     return { kind: 'registration', workflow: 'here-and-now' };
   } else if (pathname === foundingFriendEndpointPath) {
     return { kind: 'registration', workflow: 'founding-friend' };
+  } else if (pathname === societyEndpointPath) {
+    return { kind: 'society' };
+  }
+
+  const groupLookup = groupLookupPathPattern.exec(pathname);
+  if (groupLookup !== null) {
+    return { kind: 'group-lookup', code: groupLookup[1] };
   } else {
     return null;
   }
@@ -459,7 +944,7 @@ function localDevelopmentCorsHeaders(
   ) {
     const headers = new Headers();
     headers.set('access-control-allow-origin', configuredOrigin);
-    headers.set('access-control-allow-methods', 'POST, OPTIONS');
+    headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
     headers.set('access-control-allow-headers', 'content-type');
     headers.set('vary', 'Origin');
     return headers;

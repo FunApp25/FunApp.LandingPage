@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { preflightProductionRelease, productionVars, targets } from './check_production_worker.mjs';
+import { preflightProductionRelease, productionSecrets, productionVars, targets } from './check_production_worker.mjs';
 
 const wrapper = fileURLToPath(new URL('./staging-wrangler/wrangler.mjs', import.meta.url));
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -69,12 +69,10 @@ export async function deployProductionWorkers(env, {
     const message = `Release ${sha}`;
     for (const [project, { name }] of Object.entries(targets)) {
       const args = ['versions', 'upload', '--message', message];
-      if (project === 'founding-friend-payment-worker') {
-        const file = resolve(directory, 'payment-secrets.json');
-        writeFileSync(file, JSON.stringify({
-          STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY,
-          PURCHASE_REFERENCE_SECRET: env.PURCHASE_REFERENCE_SECRET,
-        }), { mode: 0o600 });
+      const secrets = productionSecrets(project, env);
+      if (secrets !== null) {
+        const file = resolve(directory, `${project}-secrets.json`);
+        writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
         args.push('--secrets-file', file);
       }
       for (const [key, value] of Object.entries(productionVars(project, env))) {

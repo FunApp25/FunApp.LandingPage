@@ -15,9 +15,15 @@ export const targets = {
     name: 'funapp-registration-forms',
     binding: 'REGISTRATION_RATE_LIMITER',
     namespace: '1001',
+    database: {
+      binding: 'GROUPS_DB',
+      database_name: 'funapp-groups-production',
+      database_id: '9a77ad14-66e1-404d-bae9-d37361cb9b19',
+    },
     flags: {
       HERE_AND_NOW_SUBMISSIONS_ENABLED: 'AUTHORIZE_HERE_AND_NOW_SUBMISSIONS',
       FOUNDING_FRIEND_SUBMISSIONS_ENABLED: 'AUTHORIZE_FOUNDING_FRIEND_SUBMISSIONS',
+      SOCIETY_SUBMISSIONS_ENABLED: 'AUTHORIZE_SOCIETY_SUBMISSIONS',
     },
   },
   [payment]: {
@@ -58,6 +64,13 @@ export function checkProductionWorker(project, config, env) {
   if (limiter?.namespace_id !== target.namespace ||
       limiter.simple?.limit !== 10 || limiter.simple?.period !== 60) {
     throw new Error(`Invalid production rate-limit binding: ${target.binding}`);
+  }
+  if (target.database) {
+    const [database] = config.d1_databases ?? [];
+    if (config.d1_databases?.length !== 1 ||
+        Object.entries(target.database).some(([key, value]) => database[key] !== value)) {
+      throw new Error(`Invalid production D1 binding: ${target.database.binding}`);
+    }
   }
   if (config.keep_vars !== true) {
     throw new Error('Production Worker must preserve existing dashboard variables');
@@ -107,6 +120,20 @@ export function checkProductionWorker(project, config, env) {
         throw new Error('Founding Friend activation requires a distinct valid HUBSPOT_FOUNDING_FRIEND_FORM_GUID');
       }
     }
+    if (env.SOCIETY_SUBMISSIONS_ENABLED === 'true') {
+      const form = env.HUBSPOT_SOCIETY_FORM_GUID?.toLowerCase();
+      const others = [
+        env.HUBSPOT_VENUE_FORM_GUID, env.HUBSPOT_HERE_AND_NOW_FORM_GUID, env.HUBSPOT_FOUNDING_FRIEND_FORM_GUID,
+      ].map((other) => other?.toLowerCase());
+      if (!guid.test(form ?? '') || others.includes(form)) {
+        throw new Error('Society activation requires a distinct valid HUBSPOT_SOCIETY_FORM_GUID');
+      }
+      const secret = env.GROUPS_HMAC_SECRET;
+      if (typeof secret !== 'string' || secret.length < 32 || /[\r\n]/.test(secret) ||
+          secret === env.CLOUDFLARE_API_TOKEN) {
+        throw new Error('Society activation requires an independent GROUPS_HMAC_SECRET of at least 32 characters');
+      }
+    }
   }
 }
 
@@ -126,7 +153,16 @@ export function productionVars(project, env) {
     : ['STRIPE_PRICE_ID', 'STRIPE_EXPECTED_LIVEMODE', 'STRIPE_AUTOMATIC_TAX_ENABLED', 'PUBLIC_APP_ORIGIN'];
   if (flags.HERE_AND_NOW_SUBMISSIONS_ENABLED === 'true') keys.push('HUBSPOT_HERE_AND_NOW_FORM_GUID');
   if (flags.FOUNDING_FRIEND_SUBMISSIONS_ENABLED === 'true') keys.push('HUBSPOT_FOUNDING_FRIEND_FORM_GUID');
+  if (flags.SOCIETY_SUBMISSIONS_ENABLED === 'true') keys.push('HUBSPOT_SOCIETY_FORM_GUID');
   return { ...flags, ...Object.fromEntries(keys.map((key) => [key, env[key]])) };
+}
+
+/** Encrypted bindings uploaded atomically with a version; null when none apply. */
+export function productionSecrets(project, env) {
+  if (project === payment) {
+    return { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, PURCHASE_REFERENCE_SECRET: env.PURCHASE_REFERENCE_SECRET };
+  }
+  return env.SOCIETY_SUBMISSIONS_ENABLED === 'true' ? { GROUPS_HMAC_SECRET: env.GROUPS_HMAC_SECRET } : null;
 }
 
 export async function preflightProductionRelease(env, fetchMetadata = fetch) {
@@ -172,8 +208,7 @@ export async function preflightProductionRelease(env, fetchMetadata = fetch) {
     const vars = productionVars(project, env);
     for (const binding of settings.bindings) {
       if ((Object.hasOwn(vars, binding.name) && binding.type !== 'plain_text') ||
-          (project === payment &&
-           ['STRIPE_SECRET_KEY', 'PURCHASE_REFERENCE_SECRET'].includes(binding.name) &&
+          (Object.hasOwn(productionSecrets(project, env) ?? {}, binding.name) &&
            binding.type !== 'secret_text')) {
         throw new Error(`Deployed binding type conflict for ${name}`);
       }

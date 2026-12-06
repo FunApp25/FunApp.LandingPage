@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { deploymentConfig, paymentConfiguration, prepareDeployment, targets } from '../../tool/prepare_staging_deployment.mjs';
+import { deploymentConfig, groupsConfiguration, paymentConfiguration, prepareDeployment, targets } from '../../tool/prepare_staging_deployment.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -18,6 +18,7 @@ const environment = {
   STRIPE_SANDBOX_AUTOMATIC_TAX_ENABLED: 'false',
   STRIPE_SANDBOX_RESTRICTED_KEY: 'rk_test_REDACTEDSAFEVALUE',
   STAGING_PURCHASE_REFERENCE_SECRET: 'local-test-reference-secret-at-least-32-characters',
+  STAGING_GROUPS_HMAC_SECRET: 'local-test-groups-hmac-secret-at-least-32-characters',
   RUNNER_TEMP: tmpdir(),
 };
 const remoteBindings = [
@@ -54,7 +55,7 @@ test('payment enablement is explicit, sandbox-only, and never defaults', () => {
     PUBLIC_APP_ORIGIN: 'https://staging.funapp.world',
   });
   assert.equal(paymentConfiguration({ ...environment, STAGING_PAYMENT_CREATION_ENABLED: 'false' }).PAYMENT_CREATION_ENABLED, 'false');
-  for (const name of Object.keys(environment)) {
+  for (const name of Object.keys(environment).filter((key) => key !== 'STAGING_GROUPS_HMAC_SECRET')) {
     assert.throws(() => paymentConfiguration({ ...environment, [name]: '' }), /Missing staging configuration/);
   }
   assert.throws(() => paymentConfiguration({
@@ -72,6 +73,42 @@ test('payment enablement is explicit, sandbox-only, and never defaults', () => {
     { STRIPE_SANDBOX_AUTOMATIC_TAX_ENABLED: 'true' },
     { STAGING_PURCHASE_REFERENCE_SECRET: 'short' },
   ]) assert.throws(() => paymentConfiguration({ ...environment, ...override }));
+});
+
+test('groups secret is required, long enough and single-line', () => {
+  assert.deepEqual(groupsConfiguration(environment), { GROUPS_HMAC_SECRET: environment.STAGING_GROUPS_HMAC_SECRET });
+  for (const secret of [undefined, '', 'x'.repeat(31), `${'x'.repeat(32)}\n`, `${'x'.repeat(16)}\r${'x'.repeat(16)}`]) {
+    assert.throws(() => groupsConfiguration({ ...environment, STAGING_GROUPS_HMAC_SECRET: secret }));
+  }
+});
+
+test('staging binds only its own D1 database, declared explicitly rather than kept', () => {
+  const project = 'venue-interest-worker';
+  const source = sourceConfig(project);
+  const config = deploymentConfig(project, source, [...remoteBindings, { name: 'GROUPS_DB', type: 'd1' }], {});
+  assert.deepEqual(config.d1_databases, [{
+    binding: 'GROUPS_DB',
+    database_name: 'funapp-groups-staging',
+    database_id: '3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73',
+  }]);
+  assert.ok(!config.unsafe.metadata.keep_bindings.includes('d1'));
+  assert.notEqual(source.d1_databases[0].database_id, source.env.staging.d1_databases[0].database_id);
+  const production = source.d1_databases[0];
+  for (const staging of [
+    undefined,
+    [],
+    [production],
+    [{ ...source.env.staging.d1_databases[0], database_id: production.database_id }],
+    [{ ...source.env.staging.d1_databases[0], database_name: production.database_name }],
+    [{ ...source.env.staging.d1_databases[0], binding: 'OTHER_DB' }],
+    [...source.env.staging.d1_databases, production],
+  ]) {
+    assert.throws(() => deploymentConfig(project, {
+      ...source, env: { staging: { ...source.env.staging, d1_databases: staging } },
+    }, remoteBindings, {}), /Invalid staging groups database binding/);
+  }
+  assert.equal(deploymentConfig('founding-friend-payment-worker', sourceConfig('founding-friend-payment-worker'),
+    [...remoteBindings, { name: 'GROUPS_DB', type: 'd1' }], {}).d1_databases, undefined);
 });
 
 function metadataResponse(url) {
@@ -163,8 +200,13 @@ test('all required preflight GETs use existing staging identities, actual enviro
       STRIPE_SECRET_KEY: environment.STRIPE_SANDBOX_RESTRICTED_KEY,
       PURCHASE_REFERENCE_SECRET: environment.STAGING_PURCHASE_REFERENCE_SECRET,
     });
+    assert.equal(statSync(resolve(directory, 'staging-groups-secrets.json')).mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(readFileSync(resolve(directory, 'staging-groups-secrets.json'), 'utf8')), {
+      GROUPS_HMAC_SECRET: environment.STAGING_GROUPS_HMAC_SECRET,
+    });
     for (const project of Object.keys(targets)) {
       const config = readFileSync(resolve(directory, `${project}.json`), 'utf8');
+      assert.ok(!config.includes(environment.STAGING_GROUPS_HMAC_SECRET));
       assert.ok(!config.includes(environment.STRIPE_SANDBOX_RESTRICTED_KEY));
       assert.ok(!config.includes(environment.STAGING_PURCHASE_REFERENCE_SECRET));
       assert.ok(!config.includes('must-not-be-copied'));
@@ -343,9 +385,15 @@ for (const project of process.env.WORKER_PROJECT ? [process.env.WORKER_PROJECT] 
           PURCHASE_REFERENCE_SECRET: environment.STAGING_PURCHASE_REFERENCE_SECRET,
         }), { mode: 0o600 });
         secretArgs.push('--secrets-file', secretsPath);
+      } else if (project === 'venue-interest-worker') {
+        const secretsPath = resolve(directory, 'secrets.json');
+        writeFileSync(secretsPath, JSON.stringify({
+          GROUPS_HMAC_SECRET: environment.STAGING_GROUPS_HMAC_SECRET,
+        }), { mode: 0o600 });
+        secretArgs.push('--secrets-file', secretsPath);
       }
       const childEnv = Object.fromEntries(Object.entries(process.env)
-        .filter(([name]) => !/^(CLOUDFLARE_|STRIPE_|STAGING_PURCHASE_REFERENCE_SECRET)/.test(name)));
+        .filter(([name]) => !/^(CLOUDFLARE_|STRIPE_|STAGING_PURCHASE_REFERENCE_SECRET|STAGING_GROUPS_HMAC_SECRET)/.test(name)));
       const result = spawnSync(process.execPath, [
         resolve('tool/staging-wrangler/wrangler.mjs'),
         'deploy', '--dry-run', '--env=', '--config', configPath, '--outfile', bundlePath,
@@ -361,6 +409,12 @@ for (const project of process.env.WORKER_PROJECT ? [process.env.WORKER_PROJECT] 
         'plain_text', 'json', 'secret_text', 'secret_key', 'ratelimit', 'kv_namespace', 'assets',
       ]));
       assert.ok(!metadata.bindings.some((b) => b.type === 'ratelimit'));
+      if (project === 'venue-interest-worker') {
+        const databases = metadata.bindings.filter((b) => b.type === 'd1');
+        assert.deepEqual(databases.map((b) => [b.name, b.id]), [['GROUPS_DB', '3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73']]);
+        assert.deepEqual(metadata.bindings.filter((b) => b.type === 'secret_text').map((b) => b.name), ['GROUPS_HMAC_SECRET']);
+        assert.ok(!(result.stdout + result.stderr).includes(environment.STAGING_GROUPS_HMAC_SECRET));
+      }
       if (project === 'founding-friend-payment-worker') {
         assert.deepEqual(Object.fromEntries(metadata.bindings.filter((b) => b.type === 'plain_text')
           .map((b) => [b.name, b.text])), paymentConfiguration(environment));

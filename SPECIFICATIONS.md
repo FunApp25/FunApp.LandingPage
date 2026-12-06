@@ -786,6 +786,72 @@ capabilities as implemented.
   never contact HubSpot. Non-loopback execution rejects either local-only
   setting. Local-only CORS responses support the fixed Flutter dev origin;
   production remains same-origin and emits no CORS allowance.
+- The existing registration Worker also owns the groups and societies backend
+  foundation (backend only; no Flutter form, confirmation email, account or
+  mobile-backend integration). `POST /api/registrations/society` accepts an
+  exact-schema body (`submissionId` UUID idempotency key, `typeOfGroup`,
+  `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
+  `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
+  properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
+  `lastname`, `role`, `email`, `approximate_members`,
+  `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
+  `funapp_group_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
+  `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
+  group`, `Social group` or `Other`; `school` is required only for `University
+  society` and rejected for other types; `approximateMembers` is one of `Under
+  25`, `25 to 100`, `100 to 300`, `300 plus`; `intendedUses` is a set drawn from `Run events`,
+  `Find new members`, `Promote socials` and `Venue discounts`, sent as one
+  semicolon-joined value with no spaces. `group_name`, `school`, `role` and
+  `city` are plain text. Request values are
+  the canonical HubSpot option values. A reused `submissionId` with any changed
+  field is a conflict. Request validation lives in the Worker; D1 stores only
+  the group name. `GET /api/groups/{code}` resolves a code. Lookup returns only
+  the referral code and the operator-approved public display name for an
+  `active` group, with `displayName` `null` until an operator approves the
+  name; suspended, archived and unknown codes are indistinguishable `404`s.
+  Here & Now referrals use invitation links only (no name search, catalogue or
+  manual entry), and one optional, user-removable group association per invite;
+  D1 retains support for multiple associations.
+- Referral validity (`status`) is independent of name moderation (`name_status`).
+  New groups are `active` with a `pending` name, so valid invitation links work
+  before approval while unapproved names are never exposed. Registration screens
+  names server-side (`src/groups/moderation.ts`, `obscenity` MIT plus a small
+  multilingual subset selected from LDNOOBW, CC BY 4.0, attribution in the
+  source and README): high-confidence slurs and strong profanity are refused
+  with `400 group_name_not_allowed` and nothing is stored; ambiguous names are
+  stored flagged `review`; operators approve or reject through guarded SQL
+  (README). The screen is lexical only and never publishes a name. Any future
+  Azure AI integration is confined to the same `clear`/`review`/`reject`
+  boundary, runs server-side, and must fail to `review`.
+- Cloudflare D1 (`GROUPS_DB`) is the canonical store for group identity and
+  referral codes; HubSpot receives CRM and attribution data. D1 holds no personal
+  names or emails (only the submitted group name): organisers and waitlist registrants are keyed HMAC-SHA-256 digests
+  of the lower-cased email under the server-only `GROUPS_HMAC_SECRET`, which must
+  never be rotated once groups exist. One organiser may own many groups; each
+  has a permanent UUID and a permanent unique CSPRNG referral code (10 symbols,
+  database-enforced uniqueness, at most 5 collision retries). A waitlist
+  registrant's original referral attribution is immutable (trigger-enforced)
+  and distinct from additional associations, which are self-reported, not
+  verified membership, and confer no permissions. Persistence and repository
+  functions exist for these; no HTTP contract writes them yet.
+- Group registration is idempotent by `submissionId` and keyed payload digest
+  (a different payload is `409`). D1 is written first; a single-winner update
+  marks the CRM attempt `submitting` before the call, so a crash or failed
+  outcome write leaves an unknown outcome that is never resubmitted. Only
+  statuses proving non-processing (401, 403, 404, 429) become retryable
+  `failed`; timeouts, network errors, 5xx and unrecognised statuses become
+  `uncertain`, and 400 becomes `rejected`, both requiring operator
+  reconciliation. `202` means stored with CRM delivery unconfirmed. Exactly-once
+  delivery across D1 and HubSpot is not claimed, and delivery can be retried only
+  by a client replay because D1 holds no personal data to resend.
+- `SOCIETY_SUBMISSIONS_ENABLED` independently gates both group routes in
+  production (default disabled; exact `true` required). It requires a valid
+  `HUBSPOT_SOCIETY_FORM_GUID` distinct from the other forms, `GROUPS_HMAC_SECRET`
+  of at least 32 characters, `GROUPS_DB` and the rate limiter, and fails closed
+  otherwise. Venue, Here & Now and Founding Friend are unaffected. Both routes
+  share `REGISTRATION_RATE_LIMITER` with one bucket per route and IP.
+  Staging serves the routes from its own D1 database with a no-I/O HubSpot
+  adapter; loopback uses the six mock scenarios.
 - Founding Friend payment uses the separate first-party Worker endpoints `POST
   /api/founding-friend-payments/checkout-sessions` and `POST
   /api/founding-friend-payments/checkout-sessions/verify`. Request bodies are
@@ -997,6 +1063,16 @@ capabilities as implemented.
   purchase to an authenticated account's verified email and granting benefits.
 - Operational verification of the deployed registration and payment routes,
   provider configuration, and controlled live Checkout verification.
+- Verified creation of HubSpot Contact properties
+  `funapp_group_registration_code` and
+  `funapp_here_and_now_referral_group_code`, the society form, and its consent
+  configuration. No live HubSpot call has been made for groups.
+- Group-name approval ownership and service level (today an operator runs
+  guarded SQL), the moderation vocabulary's governance and language coverage,
+  whether school, city and role need moderation, whether `GET /api/groups/{code}` needs a
+  dedicated rate limiter, HTTP contracts that write waitlist attribution and
+  associations, retention/deletion for group and waitlist data, and an automated
+  reconciliation job for `failed`/`uncertain` registrations.
 
 Backend implementation must be driven by an actual approved contract rather than inferred from the main mobile application. Do not copy `/profiles`, Entra, OIDC, user-profile, onboarding, or other mobile-app contracts into this project without an explicit landing-page requirement.
 
@@ -1278,6 +1354,21 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   alone does not cover the separate API Workers. No staging route belongs on
   `funapp.world`, and the existing
   `funapp.world/api/venue-interest*` route is unchanged.
+- D1 databases are separate per environment and declared explicitly (Wrangler
+  environments do not inherit them): staging `funapp-groups-staging`
+  (`3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73`), production `funapp-groups-production`
+  (`9a77ad14-66e1-404d-bae9-d37361cb9b19`), both bound as `GROUPS_DB`. Production
+  preflight pins the production binding and fails on any other database. The
+  staging generated configuration pins the staging binding, declares it
+  explicitly instead of through `keep_bindings`, and rejects the production ID.
+  Version-controlled forward-only migrations in
+  `cloudflare/venue-interest-worker/migrations/` are applied manually; no
+  pipeline runs remote migrations. The release uploads `GROUPS_HMAC_SECRET` with
+  the version only when `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
+  `SOCIETY_SUBMISSIONS_ENABLED` to be exactly `true` or `false` like the other
+  flags; staging requires `STAGING_GROUPS_HMAC_SECRET`. The new
+  `/api/groups/*` path is outside the existing registration routes and needs
+  externally managed production and staging routes.
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared
