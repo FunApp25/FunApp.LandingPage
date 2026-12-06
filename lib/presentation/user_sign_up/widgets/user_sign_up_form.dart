@@ -42,6 +42,8 @@ final class UserSignUpForm extends StatefulWidget {
     required this.onUsageReasonChanged,
     required this.onMarketingConsentChanged,
     required this.onSubmit,
+    this.invitation,
+    this.submitEnabled = true,
     super.key,
   });
 
@@ -122,6 +124,12 @@ final class UserSignUpForm extends StatefulWidget {
 
   /// Attempts submission through the owning BLoC.
   final VoidCallback onSubmit;
+
+  /// Optional group invitation notice shown above the fields.
+  final Widget? invitation;
+
+  /// Whether submission is currently allowed, beyond the in-flight guard.
+  final bool submitEnabled;
 
   @override
   State<UserSignUpForm> createState() => _UserSignUpFormState();
@@ -240,6 +248,10 @@ final class _UserSignUpFormState extends State<UserSignUpForm> {
       key: Key('userSignUpForm-$_semanticId'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.invitation case final invitation?) ...[
+          invitation,
+          const SizedBox(height: 24),
+        ],
         LayoutBuilder(
           builder: (context, constraints) {
             final usesDesktopGrid = constraints.maxWidth >= 760;
@@ -485,7 +497,10 @@ final class _UserSignUpFormState extends State<UserSignUpForm> {
     buttonKey: Key('userSignUpSubmit-$_semanticId'),
     arrowKey: Key('userSignUpSubmitArrow-$_semanticId'),
     label: label,
-    onPressed: widget.isSubmitting || widget.submissionSucceeded
+    onPressed:
+        widget.isSubmitting ||
+            widget.submissionSucceeded ||
+            !widget.submitEnabled
         ? null
         : widget.onSubmit,
     disabledBackgroundColor: AppColors.warmOrange.withValues(alpha: 0.45),

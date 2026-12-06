@@ -34,9 +34,13 @@ application is a Flutter Web-only project deployed through GitHub Pages.
   Forwarding requires Cloudflare routing, Worker configuration, and the
   approved HubSpot form. Production Stripe Checkout creation has its own
   disabled-by-default flag.
-  A backend-only groups and societies registration foundation (D1 plus the
-  registration Worker, disabled by default in production) exists without any
-  Flutter form; see [Groups and societies registration](#groups-and-societies-registration-d1).
+  A groups and societies registration backend (D1 plus the registration
+  Worker, disabled by default in production) is paired with the Flutter group
+  registration form at `/#/groups` and `/#/societies`, its shareable invitation
+  thank-you page, and referral-aware Here & Now sign-up; see
+  [Groups and societies registration](#groups-and-societies-registration-d1).
+  The flows were exercised in Chrome against the local Worker and D1; a
+  pixel-level comparison with Figma remains a design review item.
   Injected test repositories can confirm the existing Here & Now success
   presentation. After a confirmed Founding Friend registration, the separate
   payment workflow prepares a server-owned one-time Stripe-hosted Checkout for
@@ -933,10 +937,10 @@ The existing dashboard routing sends
 
 ### Groups and societies registration (D1)
 
-The same Worker also serves the groups and societies backend foundation. It is
-backend-only: **no Flutter form, confirmation email, account or mobile-backend
-integration exists yet**, and production group registration is disabled by
-default.
+The same Worker also serves the groups and societies backend. Flutter now has
+the registration form and thank-you page (below). **No confirmation email,
+account or mobile-backend integration exists**, and production group
+registration is disabled by default.
 
 | Route | Purpose |
 | --- | --- |
@@ -981,8 +985,9 @@ the organiser keeps the code. Error bodies are `{ "code", "requestId" }`.
 Persistence and lifecycle:
 
 - D1 (`GROUPS_DB`) is canonical for group identity and referral codes.
-  Migrations `0001` (organisers, groups with name moderation state, registration ledger) and `0002`
-  (waitlist registrants, self-reported group associations) live in
+  Migrations `0001` (organisers, groups with name moderation state, registration ledger), `0002`
+  (waitlist registrants, self-reported group associations) and `0003`
+  (referral claims, below) live in
   `cloudflare/venue-interest-worker/migrations/`. D1 stores no personal names or email
   addresses (only the submitted group name): organisers and registrants are keyed HMAC-SHA-256 digests of the
   lower-cased email, made with the server-only `GROUPS_HMAC_SECRET`. The secret
@@ -1005,7 +1010,131 @@ Persistence and lifecycle:
 - `waitlist_registrants.original_referral_group_id` is written once and a
   trigger rejects changes. `group_associations` holds additional
   **self-reported** links; they are not verified membership and grant nothing.
-  Repository functions and tests exist; no HTTP endpoint writes them yet.
+  `POST /api/registrations/here-and-now` writes them: see
+  [Here & Now referral attribution](#here--now-referral-attribution).
+
+#### Flutter group journey
+
+- `/#/groups` registers a group; `/#/societies` is the same form with
+  `University society` preselected. Required: type of group, group name, first
+  and last name, organiser role and email; the university/school is required
+  only for a University society and never sent for other types. Optional: city
+  or town, approximate membership, intended uses (multiple) and marketing
+  consent, which is always sent as `true` or `false`.
+- Values are the exact canonical enumerations in
+  `lib/domain/group_registration/group_registration_options.dart`.
+- One `submissionId` (random UUID v4, no personal data) identifies one logical
+  registration. Retrying the same draft reuses it, so a timeout cannot create a
+  second group. A new ID is issued only when the draft is edited after an
+  attempt whose outcome may have been stored (unavailable, rate limited,
+  conflict, unexpected); after a definite refusal (`400`) the same ID is kept
+  because nothing was stored. There is no automatic retry. Reloading the page
+  loses the draft and the ID; nothing is persisted in the browser.
+- Responses: `201`/`200` show the confirmed thank-you page; `202` shows a
+  distinct "saved, not yet confirmed" page that still offers the working link;
+  `400 group_name_not_allowed` is reported on the name field; other `400` is a
+  generic rejection; `409`, `429` and `500`/`503` have their own messages.
+- The primary action sits beside a secondary "Book a call" action (the
+  existing Venue booking URL, shared Venue footer component).
+- Optional approximate membership can be cleared again (choose the leading
+  placeholder entry).
+- The thank-you heading is "Thank you, you're on the list!" (pending:
+  "Your group is saved"). The invitation link sits beside its copy button on
+  desktop and stacks on mobile.
+- The issued invitation survives a reload of the same tab: the public referral
+  code, its synchronization state and the link are kept in `sessionStorage`
+  (`funapp.groupRegistration.issuedInvitation.v1`, validated on read, no name,
+  email or other personal data). "Register another group" forgets it and starts
+  a fresh form; closing the tab loses it.
+- The thank-you page shows
+  `<public origin>/#/here-and-now?group=<referralCode>` with a copy button and
+  live-region feedback. The origin comes from the environment's
+  `RegistrationWorkerConfig.publicOrigin`: the same origin in hosted builds,
+  `https://staging.funapp.world` in staging, and in local development
+  `FUN_APP_PUBLIC_APP_ORIGIN` (default `http://localhost:7357`).
+- Locally: run the Worker (`npm run dev`, apply the local D1 migrations once)
+  and Flutter with `FUN_APP_REGISTRATION_TRANSPORT=local_worker`. The default
+  development graph keeps group registration deferred (fail closed).
+
+#### Here & Now referral attribution
+
+- A member link `/#/here-and-now?group=<code>` is resolved with
+  `GET /api/groups/{code}`. A valid active group is attached even while its
+  name is pending (shown as a generic invitation; an unapproved name is never
+  sent to the browser). The member can remove it. Invalid or unknown codes and
+  transient lookup failures never block ordinary registration; a transient
+  failure is reported as "not linked", never as invalid or attributed. Submit
+  waits while a lookup is in flight. There is no search, catalogue or manual
+  code entry.
+- Only a still-selected code is sent as the optional `referralCode` field of
+  `POST /api/registrations/here-and-now` (exact schema; no group name or id is
+  accepted, and Founding Friend rejects the field). An ordinary registration
+  (no code, groups not enabled, or a code that is unknown or no longer
+  `active`) behaves exactly as before.
+- **Referral claim lifecycle** (migration `0003`, table
+  `waitlist_referral_claims`, keyed by the email digest and group id; no
+  plaintext email):
+  1. Before HubSpot is called, the Worker records a `pending` claim. If that
+     cannot be stored it returns `503` and submits **nothing**, so a referred
+     registration is never accepted upstream without a durable record. Other
+     registrations are unaffected by D1 trouble.
+  2. HubSpot `200`: one batch writes the registrant (original referral is
+     immutable), the self-reported association and marks the claim `applied`
+     (`outcome = accepted`). It is `applied` only if the association really
+     exists; a group suspended meanwhile leaves the claim `pending`.
+  3. HubSpot `400`/`429` (definitely not processed): the claim is `abandoned`
+     (`outcome = rejected`). Timeouts, network errors, `5xx` and unknown
+     statuses leave it `pending` with `outcome = uncertain`.
+  4. A D1 failure after HubSpot accepted leaves the claim `pending` with
+     `outcome = unknown`. The registration response is unchanged (`204`).
+  5. A retry by the member (same email and code) is idempotent: it reopens an
+     abandoned claim, counts `attempts` and applies it. Concurrent requests
+     collapse into one registrant and one association.
+- The `204` carries an `x-referral-attribution` header on referred, confirmed
+  registrations: `applied` or `pending` (never `applied` unless it is true).
+  The Flutter UI does not show attribution state.
+- Observability: personal-data-free `console.error` lines (Workers Logs)
+  `here_and_now_referral_claim_unavailable`, `..._d1_write_failed`,
+  `..._pending_after_accept` and `..._provider_outcome_uncertain`, plus the
+  unresolved queue below.
+- **Reconciliation** (operator; use `--env staging` for staging). Unresolved
+  claims, oldest first:
+
+  ```sql
+  SELECT c.email_hmac, g.referral_code, c.outcome, c.attempts, c.created_at
+    FROM waitlist_referral_claims c JOIN groups g ON g.id = c.group_id
+    WHERE c.state = 'pending' ORDER BY c.created_at;
+  ```
+
+  `outcome = uncertain` or `unknown` means HubSpot may hold the contact. To
+  find a member's digest compute it locally with the Worker secret (never
+  commit it): `GROUPS_HMAC_SECRET=... node -e "console.log(require('crypto').createHmac('sha256',process.env.GROUPS_HMAC_SECRET).update('email-v1\\n'+process.argv[1].trim().toLowerCase()).digest('hex'))" member@example.com`.
+  If the contact exists in HubSpot, apply the claim (replace the three `?`
+  with the digest, the referral code and a new UUID for `:id`); otherwise
+  close it:
+
+  ```sql
+  INSERT INTO waitlist_registrants (id, email_hmac, original_referral_group_id, created_at)
+    SELECT :id, :digest, id, unixepoch() * 1000 FROM groups
+    WHERE referral_code = :code AND status = 'active' ON CONFLICT (email_hmac) DO NOTHING;
+  INSERT OR IGNORE INTO group_associations (registrant_id, group_id, created_at)
+    SELECT w.id, g.id, unixepoch() * 1000 FROM waitlist_registrants w, groups g
+    WHERE w.email_hmac = :digest AND g.referral_code = :code AND g.status = 'active';
+  UPDATE waitlist_referral_claims SET state = 'applied', outcome = 'accepted',
+    applied_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE email_hmac = :digest AND group_id = (SELECT id FROM groups WHERE referral_code = :code)
+    AND state <> 'applied';
+  -- or close it without attribution
+  UPDATE waitlist_referral_claims SET state = 'abandoned', updated_at = unixepoch() * 1000
+    WHERE email_hmac = :digest AND group_id = (SELECT id FROM groups WHERE referral_code = :code);
+  ```
+- Self-reported links are not verified membership and grant nothing. HubSpot
+  receives no referral attribution. Existing Here & Now submissions are not
+  idempotent upstream: a member retrying after an ambiguous failure may submit
+  to HubSpot twice (HubSpot de-duplicates contacts by email), but D1 is never
+  duplicated. Migration `0003` must be applied to the target D1 database
+  **before** groups are enabled there; until then referred registrations fail
+  closed with `503` and ordinary ones are unaffected.
 
 HubSpot synchronization is **at-most-once per attempt, never exactly-once**.
 D1 is written first (organiser, group and ledger row in one batch). A

@@ -8,6 +8,7 @@ import 'package:fun_app_landing_page/presentation/core/theme/app_theme.dart';
 import 'package:fun_app_landing_page/presentation/core/utils/document_language.dart';
 import 'package:fun_app_landing_page/presentation/founding_friend_payment/pages/founding_friend_payment_return_page.dart';
 import 'package:fun_app_landing_page/presentation/founding_friend_payment/utils/checkout_redirect.dart';
+import 'package:fun_app_landing_page/presentation/group_registration/pages/group_registration_page.dart';
 import 'package:fun_app_landing_page/presentation/privacy/utils/privacy_notice_link_launcher.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/pages/founding_friend_page.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/pages/here_and_now_page.dart';
@@ -21,6 +22,8 @@ final class FunAppLandingPageApp extends StatefulWidget {
     this.createVenueLeadFormBloc,
     this.createHereAndNowRegistrationFormBloc,
     this.createFoundingFriendRegistrationFormBloc,
+    this.createGroupRegistrationFormBloc,
+    this.createGroupInvitationCubit,
     this.createFoundingFriendCheckoutBloc,
     this.createFoundingFriendPaymentStatusBloc,
     this.onFoundingFriendCheckoutRedirect,
@@ -40,6 +43,12 @@ final class FunAppLandingPageApp extends StatefulWidget {
   /// Optional Founding Friend BLoC factory override for presentation tests.
   final FoundingFriendRegistrationFormBlocFactory?
   createFoundingFriendRegistrationFormBloc;
+
+  /// Optional group registration BLoC factory override.
+  final GroupRegistrationFormBlocFactory? createGroupRegistrationFormBloc;
+
+  /// Optional group invitation cubit factory override.
+  final GroupInvitationCubitFactory? createGroupInvitationCubit;
 
   /// Optional Founding Friend Checkout BLoC factory override.
   final FoundingFriendCheckoutBlocFactory? createFoundingFriendCheckoutBloc;
@@ -102,6 +111,8 @@ final class _FunAppLandingPageAppState extends State<FunAppLandingPageApp> {
           widget.createHereAndNowRegistrationFormBloc,
       createFoundingFriendRegistrationFormBloc:
           widget.createFoundingFriendRegistrationFormBloc,
+      createGroupRegistrationFormBloc: widget.createGroupRegistrationFormBloc,
+      createGroupInvitationCubit: widget.createGroupInvitationCubit,
       createFoundingFriendCheckoutBloc: widget.createFoundingFriendCheckoutBloc,
       createFoundingFriendPaymentStatusBloc:
           widget.createFoundingFriendPaymentStatusBloc,

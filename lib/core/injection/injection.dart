@@ -1,5 +1,7 @@
 import 'package:fun_app_landing_page/application/founding_friend_payment/founding_friend_checkout_bloc.dart';
 import 'package:fun_app_landing_page/application/founding_friend_payment/founding_friend_payment_status_bloc.dart';
+import 'package:fun_app_landing_page/application/group_registration/group_invitation_cubit/group_invitation_cubit.dart';
+import 'package:fun_app_landing_page/application/group_registration/group_registration_form_bloc/group_registration_form_bloc.dart';
 import 'package:fun_app_landing_page/application/user_registration/founding_friend_registration_form_bloc/founding_friend_registration_form_bloc.dart';
 import 'package:fun_app_landing_page/application/user_registration/here_and_now_registration_form_bloc/here_and_now_registration_form_bloc.dart';
 import 'package:fun_app_landing_page/core/config/app_environment.dart';
@@ -12,6 +14,11 @@ import 'package:fun_app_landing_page/data/founding_friend_payment/data_sources/w
 import 'package:fun_app_landing_page/data/founding_friend_payment/deferred_founding_friend_payment_repository.dart';
 import 'package:fun_app_landing_page/data/founding_friend_payment/founding_friend_payment_repository.dart';
 import 'package:fun_app_landing_page/data/founding_friend_payment/session_pending_founding_friend_payment_store.dart';
+import 'package:fun_app_landing_page/data/group_registration/data_sources/group_registration_data_source_interface.dart';
+import 'package:fun_app_landing_page/data/group_registration/data_sources/worker_group_registration_data_source.dart';
+import 'package:fun_app_landing_page/data/group_registration/deferred_group_registration_repository.dart';
+import 'package:fun_app_landing_page/data/group_registration/group_registration_repository.dart';
+import 'package:fun_app_landing_page/data/group_registration/session_issued_group_invitation_store.dart';
 import 'package:fun_app_landing_page/data/legal/legal_document_repository.dart';
 import 'package:fun_app_landing_page/data/user_registration/data_sources/hubspot_user_registration_data_source.dart';
 import 'package:fun_app_landing_page/data/user_registration/data_sources/user_registration_data_source_interface.dart';
@@ -25,6 +32,8 @@ import 'package:fun_app_landing_page/data/venue/data_sources/production_venue_le
 import 'package:fun_app_landing_page/data/venue/data_sources/venue_lead_data_source_interface.dart';
 import 'package:fun_app_landing_page/domain/founding_friend_payment/founding_friend_payment_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/founding_friend_payment/pending_founding_friend_payment_store_interface.dart';
+import 'package:fun_app_landing_page/domain/group_registration/group_registration_options.dart';
+import 'package:fun_app_landing_page/domain/group_registration/group_registration_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/legal/legal_document_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/user_registration/founding_friend_registration_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/user_registration/here_and_now_registration_repository_interface.dart';
@@ -46,6 +55,7 @@ final GetIt getIt = GetIt.instance;
     VenueLeadDataSourceInterface,
     HereAndNowRegistrationRepositoryInterface,
     FoundingFriendRegistrationRepositoryInterface,
+    GroupRegistrationRepositoryInterface,
     FoundingFriendPaymentRepositoryInterface,
     PendingFoundingFriendPaymentStoreInterface,
   ],
@@ -74,6 +84,7 @@ void configureDependencies(
 
     if (registrationTransport == DevelopmentRegistrationTransport.deferred) {
       _registerDeferredUserRegistrationRepositories();
+      _registerDeferredGroupRegistrationRepository();
     } else if (registrationTransport ==
         DevelopmentRegistrationTransport.directHubSpot) {
       final hubSpotConfig =
@@ -93,6 +104,7 @@ void configureDependencies(
         ),
         httpClient: developmentRegistrationHttpClient,
       );
+      _registerDeferredGroupRegistrationRepository();
     } else {
       final workerConfig =
           developmentWorkerConfig ??
@@ -104,6 +116,7 @@ void configureDependencies(
         ),
         httpClient: developmentRegistrationHttpClient,
       );
+      _registerWorkerGroupRegistrationRepository(workerConfig);
     }
 
     final paymentTransport =
@@ -132,6 +145,9 @@ void configureDependencies(
       ),
       httpClient: stagingHttpClient,
     );
+    _registerWorkerGroupRegistrationRepository(
+      stagingRegistrationWorkerConfig ?? StagingRegistrationWorkerConfig(),
+    );
     _registerWorkerPaymentRepository(
       stagingPaymentConfig ?? FoundingFriendPaymentConfig.staging(),
       httpClient: stagingHttpClient,
@@ -147,6 +163,9 @@ void configureDependencies(
         config: ProductionRegistrationWorkerConfig(),
       ),
       httpClient: productionHttpClient,
+    );
+    _registerWorkerGroupRegistrationRepository(
+      ProductionRegistrationWorkerConfig(),
     );
     _registerWorkerPaymentRepository(
       productionPaymentConfig ?? FoundingFriendPaymentConfig.production(),
@@ -190,6 +209,29 @@ void _registerUserRegistrationDataSource({
         getIt<UserRegistrationDataSourceInterface>(),
       ),
     );
+}
+
+void _registerWorkerGroupRegistrationRepository(
+  RegistrationWorkerConfig config,
+) {
+  getIt
+    ..registerLazySingleton<GroupRegistrationDataSourceInterface>(
+      () => WorkerGroupRegistrationDataSource(
+        client: getIt<http.Client>(),
+        config: config,
+      ),
+    )
+    ..registerLazySingleton<GroupRegistrationRepositoryInterface>(
+      () => GroupRegistrationRepository(
+        getIt<GroupRegistrationDataSourceInterface>(),
+      ),
+    );
+}
+
+void _registerDeferredGroupRegistrationRepository() {
+  getIt.registerLazySingleton<GroupRegistrationRepositoryInterface>(
+    DeferredGroupRegistrationRepository.new,
+  );
 }
 
 void _registerWorkerPaymentRepository(
@@ -283,3 +325,21 @@ createDefaultFoundingFriendPaymentStatusBloc() =>
           ? getIt<PendingFoundingFriendPaymentStoreInterface>()
           : const SessionPendingFoundingFriendPaymentStore(),
     );
+
+GroupRegistrationRepositoryInterface _groupRegistrationRepository() =>
+    getIt.isRegistered<GroupRegistrationRepositoryInterface>()
+    ? getIt<GroupRegistrationRepositoryInterface>()
+    : DeferredGroupRegistrationRepository();
+
+/// Resolves a group registration BLoC or a fail-closed widget-test graph.
+GroupRegistrationFormBloc createDefaultGroupRegistrationFormBloc(
+  GroupType? initialTypeOfGroup,
+) => GroupRegistrationFormBloc(
+  _groupRegistrationRepository(),
+  initialTypeOfGroup: initialTypeOfGroup,
+  store: const SessionIssuedGroupInvitationStore(),
+);
+
+/// Resolves a group invitation cubit or a fail-closed widget-test graph.
+GroupInvitationCubit createDefaultGroupInvitationCubit() =>
+    GroupInvitationCubit(_groupRegistrationRepository());

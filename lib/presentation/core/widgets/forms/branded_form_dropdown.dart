@@ -22,6 +22,8 @@ final class BrandedFormDropdown<T> extends StatelessWidget {
     this.validator,
     this.errorText,
     this.required = false,
+    this.allowClear = false,
+    this.clearOptionKey,
     this.caretKey,
     this.optionKeys = const {},
     super.key,
@@ -64,6 +66,13 @@ final class BrandedFormDropdown<T> extends StatelessWidget {
 
   /// Whether to append a visible required marker.
   final bool required;
+
+  /// Adds a leading menu entry, labelled with [placeholder], that clears an
+  /// optional selection by reporting null.
+  final bool allowClear;
+
+  /// Optional stable key for the clearing entry.
+  final Key? clearOptionKey;
 
   /// Optional stable key for the exact caret asset.
   final Key? caretKey;
@@ -162,6 +171,15 @@ final class BrandedFormDropdown<T> extends StatelessWidget {
               ),
             ),
             items: [
+              if (allowClear)
+                DropdownMenuItem<T>(
+                  key: clearOptionKey,
+                  child: Text(
+                    placeholder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               for (final option in options)
                 DropdownMenuItem<T>(
                   key: optionKeys[option.value],

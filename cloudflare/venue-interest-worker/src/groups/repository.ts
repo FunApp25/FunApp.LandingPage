@@ -198,3 +198,99 @@ export async function addGroupAssociation(
     .run();
   return result.meta.changes === 1;
 }
+
+export type ClaimOutcome = 'rejected' | 'uncertain';
+
+/**
+ * Records, before any provider call, that this member intends to be attributed
+ * to an active group. Idempotent for a retry of the same email and group; a
+ * previously abandoned claim is reopened. Returns false for a code that is
+ * unknown or not active, in which case nothing is recorded.
+ */
+export async function recordReferralClaim(
+  db: D1Like,
+  claim: { emailHmac: string; referralCode: string; now: number },
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      'INSERT INTO waitlist_referral_claims (email_hmac, group_id, created_at, updated_at) ' +
+        "SELECT ?, id, ?, ? FROM groups WHERE referral_code = ? AND status = 'active' " +
+        'ON CONFLICT (email_hmac, group_id) DO UPDATE SET ' +
+        "attempts = attempts + 1, updated_at = excluded.updated_at, " +
+        "outcome = CASE WHEN state = 'applied' THEN outcome ELSE 'unknown' END, " +
+        "state = CASE WHEN state = 'abandoned' THEN 'pending' ELSE state END",
+    )
+    .bind(claim.emailHmac, claim.now, claim.now, claim.referralCode)
+    .run();
+  return result.meta.changes === 1;
+}
+
+/**
+ * Writes the registrant, the self-reported association and the `applied`
+ * state in one batch, after HubSpot confirmed the registration. The claim is
+ * marked `applied` only if the association really exists, so a group that was
+ * suspended in the meantime leaves it `pending` instead of reporting a link
+ * that was not made. Returns the claim's resulting state.
+ */
+export async function applyReferralClaim(
+  db: D1Like,
+  claim: { emailHmac: string; referralCode: string; registrantId: string; now: number },
+): Promise<'applied' | 'pending' | 'abandoned' | null> {
+  const activeGroup = "(SELECT id FROM groups WHERE referral_code = ? AND status = 'active')";
+  await db.batch([
+    db
+      .prepare(
+        'INSERT INTO waitlist_registrants (id, email_hmac, original_referral_group_id, created_at) ' +
+          `SELECT ?, ?, id, ? FROM groups WHERE referral_code = ? AND status = 'active' ` +
+          'ON CONFLICT (email_hmac) DO NOTHING',
+      )
+      .bind(claim.registrantId, claim.emailHmac, claim.now, claim.referralCode),
+    db
+      .prepare(
+        'INSERT OR IGNORE INTO group_associations (registrant_id, group_id, created_at) ' +
+          'SELECT w.id, g.id, ? FROM waitlist_registrants w, groups g ' +
+          "WHERE w.email_hmac = ? AND g.referral_code = ? AND g.status = 'active'",
+      )
+      .bind(claim.now, claim.emailHmac, claim.referralCode),
+    db
+      .prepare(
+        "UPDATE waitlist_referral_claims SET state = 'applied', outcome = 'accepted', " +
+          'applied_at = ?, updated_at = ? ' +
+          `WHERE email_hmac = ? AND group_id = ${activeGroup} AND state <> 'applied' ` +
+          'AND EXISTS (SELECT 1 FROM group_associations a JOIN waitlist_registrants w ON w.id = a.registrant_id ' +
+          `WHERE w.email_hmac = ? AND a.group_id = ${activeGroup})`,
+      )
+      .bind(
+        claim.now,
+        claim.now,
+        claim.emailHmac,
+        claim.referralCode,
+        claim.emailHmac,
+        claim.referralCode,
+      ),
+  ]);
+  const row = await db
+    .prepare(
+      'SELECT c.state AS state FROM waitlist_referral_claims c JOIN groups g ON g.id = c.group_id ' +
+        'WHERE c.email_hmac = ? AND g.referral_code = ?',
+    )
+    .bind(claim.emailHmac, claim.referralCode)
+    .first<{ state: 'applied' | 'pending' | 'abandoned' }>();
+  return row?.state ?? null;
+}
+
+/** Best-effort record of a provider outcome that did not confirm the registration. */
+export async function recordReferralClaimOutcome(
+  db: D1Like,
+  claim: { emailHmac: string; referralCode: string; outcome: ClaimOutcome; now: number },
+): Promise<void> {
+  await db
+    .prepare(
+      'UPDATE waitlist_referral_claims SET outcome = ?, updated_at = ?, ' +
+        "state = CASE WHEN ? = 'rejected' THEN 'abandoned' ELSE state END " +
+        "WHERE email_hmac = ? AND state = 'pending' " +
+        'AND group_id = (SELECT id FROM groups WHERE referral_code = ?)',
+    )
+    .bind(claim.outcome, claim.now, claim.outcome, claim.emailHmac, claim.referralCode)
+    .run();
+}

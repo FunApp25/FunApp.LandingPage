@@ -6,6 +6,7 @@ import 'package:fun_app_landing_page/domain/core/value_objects/age.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/email_address.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/non_empty_single_line_text.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/personal_name.dart';
+import 'package:fun_app_landing_page/domain/group_registration/referral_code.dart';
 import 'package:fun_app_landing_page/domain/user_registration/entities/here_and_now_registration.dart';
 import 'package:fun_app_landing_page/domain/user_registration/here_and_now_registration_repository_interface.dart';
 import 'package:injectable/injectable.dart';
@@ -29,6 +30,7 @@ class HereAndNowRegistrationFormBloc
     on<_GenderChanged>(_onGenderChanged);
     on<_UsageReasonChanged>(_onUsageReasonChanged);
     on<_MarketingConsentChanged>(_onMarketingConsentChanged);
+    on<_ReferralCodeChanged>(_onReferralCodeChanged);
     on<_Submitted>(_onSubmitted);
   }
 
@@ -92,6 +94,16 @@ class HereAndNowRegistrationFormBloc
   ) => _emitRegistrationChange(
     emit,
     state.registration.copyWith(marketingConsent: event.marketingConsent),
+  );
+
+  void _onReferralCodeChanged(
+    _ReferralCodeChanged event,
+    Emitter<HereAndNowRegistrationFormState> emit,
+  ) => _emitRegistrationChange(
+    emit,
+    state.registration.copyWith(
+      referralCode: optionOf(ReferralCode.tryParse(event.referralCode)),
+    ),
   );
 
   Future<void> _onSubmitted(

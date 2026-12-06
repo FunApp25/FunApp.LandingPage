@@ -137,6 +137,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   for (const table of [
+    'waitlist_referral_claims',
     'group_associations',
     'waitlist_registrants',
     'group_registrations',
@@ -1105,5 +1106,362 @@ describe('waitlist attribution and group associations (persistence only)', () =>
     await expect(db.prepare('UPDATE groups SET referral_code = ?').bind('ZZZZZZZZZZ').run()).rejects.toThrow(/permanent/);
     await expect(db.prepare('UPDATE groups SET id = ?').bind(crypto.randomUUID()).run()).rejects.toThrow(/permanent/);
     await expect(db.prepare('DELETE FROM groups WHERE referral_code = ?').bind(code).run()).rejects.toThrow();
+  });
+});
+
+describe('Here & Now referral attribution over HTTP', () => {
+  const hereAndNowUrl = 'https://funapp.world/api/registrations/here-and-now';
+  const hereAndNowGuid = '11111111-1111-1111-1111-111111111111';
+  const hereAndNowEnv: Env = {
+    ...productionEnv,
+    HUBSPOT_HERE_AND_NOW_FORM_GUID: hereAndNowGuid,
+    HERE_AND_NOW_SUBMISSIONS_ENABLED: 'true',
+  };
+  const member = {
+    firstName: 'Sam',
+    lastName: 'Rivers',
+    email: 'Member@Example.com',
+    age: 24,
+    marketingConsent: false,
+  };
+
+  const joinWaitlist = (body: unknown, options = {}) =>
+    send(hereAndNowUrl, body, { env: hereAndNowEnv, ...options });
+
+  async function newGroupCode(): Promise<string> {
+    const { referralCode } = (await (await register()).json()) as {
+      referralCode: string;
+    };
+    return referralCode;
+  }
+
+  const attribution = () =>
+    rows<{ code: string | null; associated: string }>(
+      'SELECT g.referral_code AS code, ' +
+        '(SELECT group_concat(a.group_id) FROM group_associations a WHERE a.registrant_id = w.id) AS associated ' +
+        'FROM waitlist_registrants w LEFT JOIN groups g ON g.id = w.original_referral_group_id',
+    );
+
+  const claims = () =>
+    rows<{ state: string; outcome: string; attempts: number }>(
+      'SELECT state, outcome, attempts FROM waitlist_referral_claims',
+    );
+
+  it('persists the original referral and association for a group whose name is pending', async () => {
+    const code = await newGroupCode();
+    const fetchMock = upstream();
+    const response = await joinWaitlist({ ...member, referralCode: code.toLowerCase() }, { fetch: fetchMock });
+    const [row] = await attribution();
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted' }]);
+    expect(row.code).toBe(code);
+    expect(row.associated).not.toBeNull();
+    expect(await rows('SELECT * FROM group_associations')).toHaveLength(1);
+    // HubSpot receives the unchanged Here & Now fields, never the referral.
+    const sent = JSON.parse(fetchMock.mock.calls[0][1]!.body as string) as { fields: { name: string }[] };
+    expect(sent.fields.map((field) => field.name)).toEqual([
+      'firstname',
+      'lastname',
+      'email',
+      'age',
+      'marketing_consent',
+    ]);
+  });
+
+  it('stores only keyed digests of the email, never personal details', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code });
+    const [row] = await rows<Record<string, unknown>>('SELECT * FROM waitlist_registrants');
+
+    expect(Object.keys(row).sort()).toEqual(['created_at', 'email_hmac', 'id', 'original_referral_group_id']);
+    expect(JSON.stringify(row)).not.toContain('example.com');
+    expect(JSON.stringify(row)).not.toContain('Sam');
+  });
+
+  it('leaves ordinary registrations unattributed and untouched', async () => {
+    const fetchMock = upstream();
+    const response = await joinWaitlist(member, { fetch: fetchMock });
+
+    expect(response.status).toBe(204);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+  });
+
+  it('registers normally and records nothing when the code is unknown or inactive', async () => {
+    const code = await newGroupCode();
+    const unknown = await joinWaitlist({ ...member, referralCode: 'ZZZZZZZZZZ' });
+    await db.prepare("UPDATE groups SET status = 'suspended'").run();
+    const suspended = await joinWaitlist({ ...member, email: 'other@example.com', referralCode: code });
+    const stored = await rows<{ original_referral_group_id: string | null }>(
+      'SELECT original_referral_group_id FROM waitlist_registrants',
+    );
+
+    expect([unknown.status, suspended.status]).toEqual([204, 204]);
+    expect(stored.every((row) => row.original_referral_group_id === null)).toBe(true);
+    expect(await rows('SELECT * FROM group_associations')).toHaveLength(0);
+  });
+
+  it.each(['too-short', 'AAAAAAAAA0', 'x'.repeat(40), 42])(
+    'rejects a malformed referral code %s as an invalid request',
+    async (referralCode) => {
+      const fetchMock = upstream();
+      const response = await joinWaitlist({ ...member, referralCode }, { fetch: fetchMock });
+
+      expect(response.status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not accept a client-supplied group name or id', async () => {
+    const code = await newGroupCode();
+    const response = await joinWaitlist({ ...member, referralCode: code, groupName: 'Injected' });
+
+    expect(response.status).toBe(400);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+  });
+
+  it('does not accept a referral code on the Founding Friend route', async () => {
+    const code = await newGroupCode();
+    const response = await send('https://funapp.world/api/registrations/founding-friend', {
+      ...member,
+      country: 'United Kingdom',
+      age: 31,
+      referralCode: code,
+    }, {
+      env: {
+        ...hereAndNowEnv,
+        FOUNDING_FRIEND_SUBMISSIONS_ENABLED: 'true',
+        HUBSPOT_FOUNDING_FRIEND_FORM_GUID: '22222222-2222-2222-2222-222222222222',
+      },
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it('keeps the original referral when the same member joins again through another group', async () => {
+    const first = await newGroupCode();
+    await register({ ...registration, submissionId: submissionB, groupName: 'Second' });
+    const [{ referral_code: second }] = await rows<{ referral_code: string }>(
+      'SELECT referral_code FROM groups WHERE referral_code <> ?',
+      first,
+    );
+    await joinWaitlist({ ...member, referralCode: first });
+    await joinWaitlist({ ...member, referralCode: second });
+    const stored = await attribution();
+
+    expect(stored).toHaveLength(1);
+    expect(stored[0].code).toBe(first);
+  });
+
+  it('fails closed before any provider call when the intent cannot be recorded', async () => {
+    const code = await newGroupCode();
+    const fetchMock = upstream();
+    const response = await joinWaitlist(
+      { ...member, referralCode: code },
+      { env: { ...hereAndNowEnv, GROUPS_DB: failingDb(() => true) }, fetch: fetchMock },
+    );
+
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(response.headers.get('x-referral-attribution')).toBeNull();
+  });
+
+  it('keeps ordinary registrations working while D1 is down', async () => {
+    const fetchMock = upstream();
+    const response = await joinWaitlist(member, {
+      env: { ...hereAndNowEnv, GROUPS_DB: failingDb(() => true) },
+      fetch: fetchMock,
+    });
+
+    expect(response.status).toBe(204);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('abandons the claim and records no attribution when HubSpot declines', async () => {
+    const code = await newGroupCode();
+    const response = await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+
+    expect(response.status).toBe(422);
+    expect(await claims()).toMatchObject([{ state: 'abandoned', outcome: 'rejected' }]);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+  });
+
+  it.each([
+    ['a server error', () => upstream(503)],
+    ['a network failure', () => vi.fn<UpstreamFetch>(async () => { throw new Error('offline'); })],
+  ])('keeps the claim pending and uncertain after %s, then applies it on a successful retry', async (_name, failing) => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const first = await joinWaitlist({ ...member, referralCode: code }, { fetch: failing() });
+
+    expect(first.status).toBe(503);
+    expect(await claims()).toMatchObject([{ state: 'pending', outcome: 'uncertain', attempts: 1 }]);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('provider_outcome_uncertain'));
+
+    const retry = await joinWaitlist({ ...member, referralCode: code });
+
+    expect(retry.status).toBe(204);
+    expect(retry.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted', attempts: 2 }]);
+    spy.mockRestore();
+  });
+
+  it('keeps an applied claim applied and accepted when the member registers again', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code });
+    const again = await joinWaitlist({ ...member, referralCode: code });
+
+    expect(again.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted', attempts: 2 }]);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(1);
+    expect(await rows('SELECT * FROM group_associations')).toHaveLength(1);
+  });
+
+  it('reopens an abandoned claim when the member retries', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code }, { fetch: upstream(400) });
+    const retry = await joinWaitlist({ ...member, referralCode: code });
+
+    expect(retry.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await claims()).toMatchObject([{ state: 'applied', attempts: 2 }]);
+  });
+
+  it('is explicit and recoverable when D1 fails after HubSpot accepted', async () => {
+    const code = await newGroupCode();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetchMock = upstream();
+    const response = await joinWaitlist(
+      { ...member, referralCode: code },
+      {
+        env: {
+          ...hereAndNowEnv,
+          GROUPS_DB: failingDb((query) => query.includes('INSERT INTO waitlist_registrants')),
+        },
+        fetch: fetchMock,
+      },
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-referral-attribution')).toBe('pending');
+    expect(await claims()).toMatchObject([{ state: 'pending', outcome: 'unknown' }]);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('d1_write_failed'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('pending_after_accept'));
+    for (const [line] of spy.mock.calls) {
+      expect(String(line)).not.toContain('example.com');
+      expect(String(line)).not.toContain(code);
+    }
+
+    const replay = await joinWaitlist({ ...member, referralCode: code }, { fetch: fetchMock });
+    expect(replay.headers.get('x-referral-attribution')).toBe('applied');
+    expect(await attribution()).toMatchObject([{ code }]);
+    spy.mockRestore();
+  });
+
+  it('does not report attribution that was not made when the group is suspended mid-flight', async () => {
+    const code = await newGroupCode();
+    const suspendingFetch = vi.fn<UpstreamFetch>(async () => {
+      await db.prepare("UPDATE groups SET status = 'suspended'").run();
+      return new Response(null, { status: 200 });
+    });
+    const response = await joinWaitlist({ ...member, referralCode: code }, { fetch: suspendingFetch });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-referral-attribution')).toBe('pending');
+    expect(await claims()).toMatchObject([{ state: 'pending' }]);
+    expect(await rows('SELECT * FROM group_associations')).toHaveLength(0);
+    expect((await attribution())[0]?.code ?? null).toBeNull();
+  });
+
+  it('collapses concurrent referred requests from one member into one attribution', async () => {
+    const code = await newGroupCode();
+    const results = await Promise.all(
+      [1, 2, 3].map(() => joinWaitlist({ ...member, referralCode: code })),
+    );
+
+    expect(results.map((r) => r.status)).toEqual([204, 204, 204]);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(1);
+    expect(await rows('SELECT * FROM group_associations')).toHaveLength(1);
+    expect(await claims()).toMatchObject([{ state: 'applied', outcome: 'accepted' }]);
+  });
+
+  it.each([
+    ['pending name', async () => undefined, true],
+    ['approved name', async (code: string) => activate(code), true],
+    ['rejected name', async () => {
+      await db.prepare("UPDATE groups SET name_status = 'rejected', name_reviewed_at = 1").run();
+    }, true],
+    ['suspended group', async () => { await db.prepare("UPDATE groups SET status = 'suspended'").run(); }, false],
+    ['archived group', async () => { await db.prepare("UPDATE groups SET status = 'archived'").run(); }, false],
+    ['unknown code', null, false],
+  ] as const)('referral lifecycle: %s', async (_name, prepare, attributed) => {
+    const code = await newGroupCode();
+    if (prepare !== null) {
+      await prepare(code);
+    }
+    const response = await joinWaitlist({
+      ...member,
+      referralCode: prepare === null ? 'ZZZZZZZZZZ' : code,
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-referral-attribution')).toBe(attributed ? 'applied' : null);
+    expect(await claims()).toHaveLength(attributed ? 1 : 0);
+    expect((await attribution())[0]?.code ?? null).toBe(attributed ? code : null);
+  });
+
+  it('never stores an email address or name in the claim table', async () => {
+    const code = await newGroupCode();
+    await joinWaitlist({ ...member, referralCode: code });
+    const [row] = await rows<Record<string, unknown>>('SELECT * FROM waitlist_referral_claims');
+
+    expect(Object.keys(row).sort()).toEqual([
+      'applied_at', 'attempts', 'created_at', 'email_hmac', 'group_id', 'outcome', 'state', 'updated_at',
+    ]);
+    expect(JSON.stringify(row)).not.toMatch(/example\.com|Sam|Rivers/i);
+  });
+
+  it('preserves ordinary registration without touching the claim table', async () => {
+    const fetchMock = upstream();
+    const response = await joinWaitlist(member, { fetch: fetchMock });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-referral-attribution')).toBeNull();
+    expect(await claims()).toHaveLength(0);
+  });
+
+  it('ignores the code while groups are not enabled', async () => {
+    const code = await newGroupCode();
+    const response = await joinWaitlist(
+      { ...member, referralCode: code },
+      { env: { ...hereAndNowEnv, SOCIETY_SUBMISSIONS_ENABLED: 'false' } },
+    );
+
+    expect(response.status).toBe(204);
+    expect(await rows('SELECT * FROM waitlist_registrants')).toHaveLength(0);
+  });
+
+  it('persists to the staging database through the no-I/O staging adapter', async () => {
+    const code = await newGroupCode();
+    const stagingEnv = {
+      STAGING_REGISTRATION_MOCK_ENABLED: 'true',
+      REGISTRATION_RATE_LIMITER: allowed,
+      GROUPS_DB: db,
+      GROUPS_HMAC_SECRET: hmacSecret,
+    };
+    const response = await handleStagingRequest(
+      new Request('https://staging.funapp.world/api/registrations/here-and-now', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...member, referralCode: code }),
+      }),
+      stagingEnv,
+    );
+
+    expect(response.status).toBe(204);
+    expect((await attribution())[0].code).toBe(code);
   });
 });

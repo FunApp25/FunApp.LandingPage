@@ -786,9 +786,10 @@ capabilities as implemented.
   never contact HubSpot. Non-loopback execution rejects either local-only
   setting. Local-only CORS responses support the fixed Flutter dev origin;
   production remains same-origin and emits no CORS allowance.
-- The existing registration Worker also owns the groups and societies backend
-  foundation (backend only; no Flutter form, confirmation email, account or
-  mobile-backend integration). `POST /api/registrations/society` accepts an
+- The existing registration Worker also owns the groups and societies backend.
+  Flutter provides the `/groups` and `/societies` form, the invitation
+  thank-you page and referral-aware Here & Now (no confirmation email, account
+  or mobile-backend integration). `POST /api/registrations/society` accepts an
   exact-schema body (`submissionId` UUID idempotency key, `typeOfGroup`,
   `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
@@ -832,8 +833,17 @@ capabilities as implemented.
   database-enforced uniqueness, at most 5 collision retries). A waitlist
   registrant's original referral attribution is immutable (trigger-enforced)
   and distinct from additional associations, which are self-reported, not
-  verified membership, and confer no permissions. Persistence and repository
-  functions exist for these; no HTTP contract writes them yet.
+  verified membership, and confer no permissions. `POST
+  /api/registrations/here-and-now` accepts an optional `referralCode`
+  (canonical, validated server-side, never a client-supplied name) and, after
+  the HubSpot submission succeeds, records the original referral and a
+  self-reported association. Intent is recorded first as a durable `pending`
+  claim (`waitlist_referral_claims`, keyed digest only): if that cannot be
+  stored the request fails `503` before any provider call; HubSpot `200`
+  atomically applies it; definite declines abandon it; ambiguous outcomes and
+  post-accept D1 failures leave it `pending` for operator reconciliation
+  (README), and the confirmed `204` reports `x-referral-attribution: applied`
+  or `pending`. Nothing is sent to HubSpot for it and no membership is implied.
 - Group registration is idempotent by `submissionId` and keyed payload digest
   (a different payload is `409`). D1 is written first; a single-winner update
   marks the CRM attempt `submitting` before the call, so a crash or failed
@@ -1070,8 +1080,9 @@ capabilities as implemented.
 - Group-name approval ownership and service level (today an operator runs
   guarded SQL), the moderation vocabulary's governance and language coverage,
   whether school, city and role need moderation, whether `GET /api/groups/{code}` needs a
-  dedicated rate limiter, HTTP contracts that write waitlist attribution and
-  associations, retention/deletion for group and waitlist data, and an automated
+  dedicated rate limiter, whether HubSpot should also receive Here & Now
+  referral attribution, an automated reconciliation job for pending referral
+  claims, retention/deletion for group and waitlist data, and an automated
   reconciliation job for `failed`/`uncertain` registrations.
 
 Backend implementation must be driven by an actual approved contract rather than inferred from the main mobile application. Do not copy `/profiles`, Entra, OIDC, user-profile, onboarding, or other mobile-app contracts into this project without an explicit landing-page requirement.

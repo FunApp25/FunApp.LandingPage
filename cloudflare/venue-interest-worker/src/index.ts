@@ -5,7 +5,13 @@ import {
   normalizeReferralCode,
 } from './groups/referral-code';
 import { registerGroup, GroupsStorageError, type SyncOutcome } from './groups/registration';
-import { resolveActiveGroup, type D1Like } from './groups/repository';
+import {
+  applyReferralClaim,
+  recordReferralClaim,
+  recordReferralClaimOutcome,
+  resolveActiveGroup,
+  type D1Like,
+} from './groups/repository';
 
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -74,7 +80,11 @@ const registrationSharedFields = [
   'usageReason',
   'marketingConsent',
 ] as const;
-const hereAndNowAllowedFields = new Set(registrationSharedFields);
+// `referralCode` is an optional group invitation code, accepted only here.
+const hereAndNowAllowedFields = new Set([
+  ...registrationSharedFields,
+  'referralCode',
+]);
 const foundingFriendAllowedFields = new Set([
   ...registrationSharedFields,
   'country',
@@ -167,6 +177,8 @@ interface UserRegistration {
   usageReason?: string;
   marketingConsent: boolean;
   country?: string;
+  /** Canonical group invitation code (Here & Now only), validated by the D1 lookup. */
+  referralCode?: string;
 }
 
 interface HubSpotField {
@@ -320,6 +332,7 @@ export async function handleRequest(
   }
 
   let fields: HubSpotField[];
+  let registrationForAttribution: UserRegistration | undefined;
 
   try {
     const body = await readLimitedBody(request);
@@ -329,6 +342,7 @@ export async function handleRequest(
     } else {
       const registration = parseRegistration(body, endpoint.workflow);
       fields = registrationToHubSpotFields(registration);
+      registrationForAttribution = registration;
     }
   } catch (error) {
     if (
@@ -347,8 +361,48 @@ export async function handleRequest(
     }
   }
 
+  if (!usesStagingMock && (formGuid === null || !hasConfiguredText(portalId))) {
+    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+
+  // A referred registration records its intent durably BEFORE any provider
+  // call. If that is impossible nothing is submitted, so nothing can be
+  // accepted upstream and then lose its referral.
+  const attribution =
+    registrationForAttribution === undefined
+      ? null
+      : await beginReferralAttribution(
+          registrationForAttribution,
+          env,
+          dependencies,
+          usesStagingMock || isLoopbackHostname(url.hostname),
+          requestId,
+        );
+
+  if (attribution === 'unavailable') {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+
+  const conclude = (
+    response: Response,
+    outcome: ProviderOutcome,
+  ): Promise<Response> =>
+    concludeReferralAttribution(
+      attribution,
+      response,
+      outcome,
+      env,
+      dependencies,
+      requestId,
+    );
+  const registrationSucceeded = (): Promise<Response> =>
+    conclude(
+      new Response(null, { status: 204, headers: corsHeaders ?? {} }),
+      'accepted',
+    );
+
   if (usesStagingMock) {
-    return new Response(null, { status: 204, headers: corsHeaders ?? {} });
+    return registrationSucceeded();
   }
 
   if (formGuid === null || !hasConfiguredText(portalId)) {
@@ -358,7 +412,14 @@ export async function handleRequest(
   const mockResponse = localMockResponse(env, requestId, corsHeaders);
 
   if (mockResponse !== null) {
-    return mockResponse;
+    return conclude(
+      mockResponse,
+      mockResponse.status === 204
+        ? 'accepted'
+        : mockResponse.status === 422 || mockResponse.status === 429
+          ? 'rejected'
+          : 'uncertain',
+    );
   }
 
   const controller = new AbortController();
@@ -379,39 +440,37 @@ export async function handleRequest(
       },
     );
   } catch {
-    return errorResponse(
-      503,
-      'service_unavailable',
-      requestId,
-      {},
-      corsHeaders,
+    // A timeout or network error may still have reached HubSpot.
+    return conclude(
+      errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders),
+      'uncertain',
     );
   } finally {
     clearTimeout(timeout);
   }
 
   if (hubSpotResponse.status === 200) {
-    return new Response(null, { status: 204, headers: corsHeaders ?? {} });
+    return registrationSucceeded();
   } else if (hubSpotResponse.status === 400) {
-    return errorResponse(
-      422,
-      'submission_rejected',
-      requestId,
-      {},
-      corsHeaders,
+    return conclude(
+      errorResponse(422, 'submission_rejected', requestId, {}, corsHeaders),
+      'rejected',
     );
   } else if (hubSpotResponse.status === 429) {
-    return errorResponse(429, 'rate_limited', requestId, {}, corsHeaders);
+    return conclude(
+      errorResponse(429, 'rate_limited', requestId, {}, corsHeaders),
+      'rejected',
+    );
   } else if (hubSpotResponse.status >= 500 && hubSpotResponse.status <= 599) {
-    return errorResponse(
-      503,
-      'service_unavailable',
-      requestId,
-      {},
-      corsHeaders,
+    return conclude(
+      errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders),
+      'uncertain',
     );
   } else {
-    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+    return conclude(
+      errorResponse(500, 'unexpected', requestId, {}, corsHeaders),
+      'uncertain',
+    );
   }
 }
 
@@ -1107,6 +1166,11 @@ function parseRegistration(
     workflow === 'founding-friend'
       ? requiredSingleLineText(parsed, 'country')
       : undefined;
+  const rawReferralCode = optionalSingleLineText(parsed, 'referralCode', 32);
+  const referralCode =
+    rawReferralCode === undefined
+      ? undefined
+      : normalizeReferralCode(rawReferralCode);
 
   if (!registrationEmailPattern.test(email)) {
     throw new InvalidRequestError();
@@ -1115,6 +1179,8 @@ function parseRegistration(
   } else if (gender !== undefined && !genderValues.has(gender)) {
     throw new InvalidRequestError();
   } else if (country !== undefined && !hubSpotCountryValues.has(country)) {
+    throw new InvalidRequestError();
+  } else if (rawReferralCode !== undefined && referralCode === null) {
     throw new InvalidRequestError();
   }
 
@@ -1127,6 +1193,7 @@ function parseRegistration(
     usageReason,
     marketingConsent,
     country,
+    referralCode: referralCode ?? undefined,
   };
 }
 
@@ -1327,6 +1394,119 @@ function venueToHubSpotFields(venueInterest: VenueInterest): HubSpotField[] {
   );
   addOptionalField(fields, 'phone_number', venueInterest.phoneNumber);
   return fields;
+}
+
+type ProviderOutcome = 'accepted' | 'rejected' | 'uncertain';
+
+interface ReferralAttribution {
+  emailHmac: string;
+  referralCode: string;
+}
+
+/** Structured, personal-data-free signal for operators (Workers Logs). */
+function logReferralEvent(event: string, requestId: string): void {
+  console.error(JSON.stringify({ event: `here_and_now_referral_${event}`, requestId }));
+}
+
+/**
+ * Records a referred member's intent as a `pending` claim before the provider
+ * is called. Returns null when there is nothing to attribute (no code, groups
+ * not enabled here, or a code that is unknown or no longer active), which is
+ * ordinary registration; returns 'unavailable' when the claim could not be
+ * stored, so the caller must not submit anything.
+ */
+async function beginReferralAttribution(
+  registration: UserRegistration,
+  env: Env,
+  dependencies: WorkerDependencies,
+  usesMock: boolean,
+  requestId: string,
+): Promise<ReferralAttribution | null | 'unavailable'> {
+  const db = env.GROUPS_DB;
+  const secret = env.GROUPS_HMAC_SECRET;
+  const availability = registrationAvailability(
+    usesMock
+      ? env.REGISTRATION_SUBMISSIONS_ENABLED
+      : env.SOCIETY_SUBMISSIONS_ENABLED,
+  );
+
+  if (
+    registration.referralCode === undefined ||
+    availability !== 'enabled' ||
+    db === undefined ||
+    typeof secret !== 'string' ||
+    secret.length < 32
+  ) {
+    return null;
+  }
+
+  try {
+    const emailHmac = await keyedDigest(
+      secret,
+      'email-v1',
+      registration.email.trim().toLowerCase(),
+    );
+    const recorded = await recordReferralClaim(db, {
+      emailHmac,
+      referralCode: registration.referralCode,
+      now: (dependencies.now ?? Date.now)(),
+    });
+    return recorded
+      ? { emailHmac, referralCode: registration.referralCode }
+      : null;
+  } catch {
+    logReferralEvent('claim_unavailable', requestId);
+    return 'unavailable';
+  }
+}
+
+/**
+ * Settles the claim from the provider outcome and reports the result in the
+ * `x-referral-attribution` header (`applied` or `pending`) on a confirmed
+ * registration. `applied` is only claimed when the association was actually
+ * written; any D1 failure leaves a visible `pending` claim for reconciliation.
+ * The registration response itself is never changed by attribution trouble.
+ */
+async function concludeReferralAttribution(
+  attribution: ReferralAttribution | null,
+  response: Response,
+  outcome: ProviderOutcome,
+  env: Env,
+  dependencies: WorkerDependencies,
+  requestId: string,
+): Promise<Response> {
+  const db = env.GROUPS_DB;
+
+  if (attribution !== null && db !== undefined) {
+    const now = (dependencies.now ?? Date.now)();
+    let state: 'applied' | 'pending' = 'pending';
+
+    try {
+      if (outcome === 'accepted') {
+        const result = await applyReferralClaim(db, {
+          ...attribution,
+          registrantId: crypto.randomUUID(),
+          now,
+        });
+        state = result === 'applied' ? 'applied' : 'pending';
+      } else {
+        await recordReferralClaimOutcome(db, { ...attribution, outcome, now });
+      }
+    } catch {
+      logReferralEvent('d1_write_failed', requestId);
+    }
+
+    if (outcome === 'accepted') {
+      response.headers.set('x-referral-attribution', state);
+      if (state === 'pending') {
+        logReferralEvent('pending_after_accept', requestId);
+      }
+    } else if (outcome === 'uncertain') {
+      logReferralEvent('provider_outcome_uncertain', requestId);
+    }
+  }
+
+  return response;
 }
 
 function registrationToHubSpotFields(

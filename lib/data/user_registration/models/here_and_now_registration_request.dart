@@ -27,6 +27,9 @@ final class HereAndNowRegistrationRequest {
     if (_registration.usageReason case final usageReason?) {
       request['usageReason'] = usageReason;
     }
+    if (_registration.referralCode case final referralCode?) {
+      request['referralCode'] = referralCode;
+    }
 
     return request;
   }
