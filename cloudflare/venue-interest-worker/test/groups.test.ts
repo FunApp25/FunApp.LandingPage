@@ -188,10 +188,10 @@ describe('POST /api/registrations/society', () => {
         { name: 'group_name', value: 'Synthetic Hiking Society' },
         { name: 'firstname', value: 'Alex' },
         { name: 'lastname', value: 'Morgan' },
-        { name: 'role', value: 'Chair' },
+        { name: 'jobtitle', value: 'Chair' },
         { name: 'email', value: 'organiser@example.com' },
         { name: 'marketing_consent', value: 'true' },
-        { name: 'funapp_group_registration_code', value: body.referralCode },
+        { name: 'fun_app_registration_code', value: body.referralCode },
       ],
     });
     expect(await syncState()).toBe('synced');
@@ -303,12 +303,12 @@ describe('society field contract and HubSpot mapping', () => {
       { name: 'city', value: 'Leeds' },
       { name: 'firstname', value: 'Alex' },
       { name: 'lastname', value: 'Morgan' },
-      { name: 'role', value: 'Chair' },
+      { name: 'jobtitle', value: 'Chair' },
       { name: 'email', value: 'organiser@example.com' },
       { name: 'approximate_members', value: '25 to 100' },
       { name: 'what_would_you_like_fun_app_for', value: 'Run events;Venue discounts' },
       { name: 'marketing_consent', value: 'true' },
-      { name: 'funapp_group_registration_code', value: referralCode },
+      { name: 'fun_app_registration_code', value: referralCode },
     ]);
   });
 
@@ -388,7 +388,7 @@ describe('society field contract and HubSpot mapping', () => {
     expect(response.status).toBe(201);
     expect(asRecord(fields)).toMatchObject({
       school: 'Université de Genève — Faculté des Lettres',
-      role: 'Events & Socials Lead',
+      jobtitle: 'Events & Socials Lead',
       city: "King's Lynn",
     });
   });

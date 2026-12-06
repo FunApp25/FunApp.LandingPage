@@ -784,11 +784,14 @@ function societyToHubSpotFields(
   fields.push(
     field('firstname', registration.firstName),
     field('lastname', registration.lastName),
-    field('role', registration.role),
+    field('jobtitle', registration.role),
     field('email', registration.email),
   );
 
   if (registration.approximateMembers !== undefined) {
+    // BLOCKER: HubSpot no longer exposes `approximate_members` (verified
+    // 2026-12-06) and has no identified replacement. Unchanged until the HubSpot
+    // owner decides; do not enable live Group submissions before that.
     fields.push(field('approximate_members', registration.approximateMembers));
   }
 
@@ -804,7 +807,7 @@ function societyToHubSpotFields(
 
   fields.push(
     field('marketing_consent', registration.marketingConsent.toString()),
-    field('funapp_group_registration_code', referralCode),
+    field('fun_app_registration_code', referralCode),
   );
 
   return fields;
@@ -1387,12 +1390,12 @@ function venueToHubSpotFields(venueInterest: VenueInterest): HubSpotField[] {
   );
   fields.push(
     field('website', venueInterest.website),
-    field('first_name', venueInterest.firstName),
-    field('last_name', venueInterest.lastName),
+    field('firstname', venueInterest.firstName),
+    field('lastname', venueInterest.lastName),
     field('role', venueInterest.role),
     field('email', venueInterest.email),
   );
-  addOptionalField(fields, 'phone_number', venueInterest.phoneNumber);
+  addOptionalField(fields, 'mobilephone', venueInterest.phoneNumber);
   return fields;
 }
 

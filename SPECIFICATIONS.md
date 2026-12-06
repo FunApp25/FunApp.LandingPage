@@ -808,9 +808,10 @@ capabilities as implemented.
   `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
   properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
-  `lastname`, `role`, `email`, `approximate_members`,
+  `lastname`, `jobtitle` (from `role`), `email`, `approximate_members`
+  (unresolved: no longer in the portal),
   `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
-  `funapp_group_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
+  `fun_app_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
   `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
   group`, `Social group` or `Other`; `school` is required only for `University
   society` and rejected for other types; `approximateMembers` is one of `Under
@@ -1097,10 +1098,25 @@ capabilities as implemented.
   purchase to an authenticated account's verified email and granting benefits.
 - Operational verification of the deployed registration and payment routes,
   provider configuration, and controlled live Checkout verification.
-- Verified creation of HubSpot Contact properties
-  `funapp_group_registration_code` and
-  `funapp_here_and_now_referral_group_code`, the society form, and its consent
-  configuration. No live HubSpot call has been made for groups.
+- HubSpot Contact properties `fun_app_registration_code` and
+  `fun_app_here_and_now_referral_group_code` exist (read-only check,
+  2026-12-06). Still unverified: form membership for the Venue form
+  (`firstname`, `lastname`, `mobilephone`, `role`) and the society form
+  (including `jobtitle`, `fun_app_registration_code`), required fields, and
+  consent configuration; the connected tooling cannot read Forms.
+- **Blocker for live Group submissions:** `approximate_members` no longer exists
+  in HubSpot and has no identified replacement. The Worker and the approved
+  Flutter field/values are unchanged. The HubSpot owner must choose a
+  destination (or approve dropping the field) before enablement; the custom
+  property must not be recreated without authorization given the portal limit.
+- Mirroring the Here & Now original referral into
+  `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
+  submission overwrites contact properties and runs before D1 settles the
+  claim, so sending the submitted code could replace an earlier original with a
+  different group's code, or record a code D1 later refuses. A safe contract
+  would write only the D1-settled original after the claim is `applied`,
+  through a separate, idempotent post-registration sync with its own
+  uncertain-outcome handling. That needs a product decision.
 - Whether the group registration form should add the privacy-acknowledgement
   checkbox shown in Figma node `3775:28755`. The implementation deliberately
   keeps the existing optional marketing-consent checkbox with informational

@@ -958,15 +958,15 @@ values and are sent unchanged):
 | `school` | `school` | Plain text. Required when `typeOfGroup` is `University society`; `400` if sent for any other type. Up to 256. |
 | `city` | `city` | Optional plain text, up to 256. |
 | `firstName`, `lastName` | `firstname`, `lastname` | Required, up to 256. |
-| `role` | `role` | Required plain text, up to 256. |
+| `role` | `jobtitle` | Required plain text, up to 256. The client field stays `role`; only the HubSpot destination is the standard Job Title property. |
 | `email` | `email` | Required, validated. |
-| `approximateMembers` | `approximate_members` | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. |
+| `approximateMembers` | `approximate_members` | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. **Unresolved blocker:** the portal no longer exposes `approximate_members` (checked 2026-12-06) and no replacement is identified. The Worker still sends it unchanged. Do not enable live Group submissions until the HubSpot owner decides the destination. |
 | `intendedUses` | `what_would_you_like_fun_app_for` | Optional array of distinct values from `Run events`, `Find new members`, `Promote socials`, `Venue discounts`; unknown values are `400`. Sent as one field joined with `;` and no spaces (HubSpot's multiple-checkbox format). |
 | `marketingConsent` | `marketing_consent` | Required boolean (the existing opt-in semantics): sent as `true` or `false`. |
 
 Blank optional text, an empty `intendedUses` and an absent field are all
 omitted from the HubSpot submission. The Worker also sends
-`funapp_group_registration_code` (the generated referral code). The option lists
+`fun_app_registration_code` (the generated referral code). The option lists
 were verified against the portal's property definitions; the free-text fields
 (`group_name`, `school`, `role`, `city`) are deliberately not restricted. If the
 portal's options change, update the constants in `src/index.ts`. School, city and
@@ -1157,7 +1157,7 @@ client replays the same `submissionId` with the same data (checked by a keyed
 payload digest). Clients that give up lose the CRM record for `failed` rows.
 Operators find unresolved rows with `SELECT * FROM group_registrations WHERE
 sync_state <> 'synced'`. After checking HubSpot for the contact's
-`funapp_group_registration_code`, record the finding with `UPDATE
+`fun_app_registration_code`, record the finding with `UPDATE
 group_registrations SET sync_state = 'synced'` (present) or `'failed'` (absent)
 so a client replay can resubmit.
 
@@ -1262,12 +1262,17 @@ database to an earlier point.
 
 Manual and external requirements that this repository cannot satisfy:
 
-- Create the HubSpot Contact properties `funapp_group_registration_code` and
-  `funapp_here_and_now_referral_group_code` (requested from the HubSpot owner,
-  **not verified**), a society registration form that includes every field in the table above
-  and its consent configuration, and its GUID. Only the first property
-  is used by this stage; the second is reserved for the future attribution
-  flow. No live HubSpot call has been exercised.
+- HubSpot Contact properties `fun_app_registration_code` and
+  `fun_app_here_and_now_referral_group_code` exist (verified read-only
+  2026-12-06, replacing the earlier `funapp_*` names). Form membership is **not
+  verified**: the connected tooling cannot read HubSpot Forms. Confirm that the
+  Venue form includes `firstname`, `lastname`, `mobilephone` and `role`; and that
+  the society form includes every field in the table above (with `jobtitle` and
+  `fun_app_registration_code`), its consent configuration and its GUID. Resolve
+  the `approximate_members` blocker above. Only `fun_app_registration_code` is
+  used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
+  must not be populated until a mirroring contract is approved (see
+  SPECIFICATIONS.md). No live HubSpot submission has been exercised.
 - Add dashboard routes `funapp.world/api/groups/*` and
   `staging.funapp.world/api/groups/*` to the registration Workers. The existing
   `/api/registrations/*` routes already cover `society`. Confirm hostname-wide
