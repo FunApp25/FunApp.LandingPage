@@ -1101,6 +1101,11 @@ capabilities as implemented.
   `funapp_group_registration_code` and
   `funapp_here_and_now_referral_group_code`, the society form, and its consent
   configuration. No live HubSpot call has been made for groups.
+- Whether the group registration form should add the privacy-acknowledgement
+  checkbox shown in Figma node `3775:28755`. The implementation deliberately
+  keeps the existing optional marketing-consent checkbox with informational
+  privacy and legal links and adds no mandatory acceptance or changed consent
+  semantics; any change needs a separate product and legal decision.
 - Group-name approval ownership and service level (today an operator runs
   guarded SQL), the moderation vocabulary's governance and language coverage,
   whether school, city and role need moderation, whether `GET /api/groups/{code}` needs a

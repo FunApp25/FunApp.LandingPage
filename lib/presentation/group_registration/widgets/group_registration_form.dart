@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fun_app_landing_page/application/group_registration/group_registration_form_bloc/group_registration_form_bloc.dart';
 import 'package:fun_app_landing_page/domain/core/failures/value_failure.dart';
-import 'package:fun_app_landing_page/domain/group_registration/group_registration_failure.dart';
 import 'package:fun_app_landing_page/domain/group_registration/group_registration_options.dart';
 import 'package:fun_app_landing_page/l10n/app_localizations.dart';
 import 'package:fun_app_landing_page/presentation/core/extensions/build_context_localizations_extension.dart';
@@ -48,16 +47,8 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
   @override
   void didUpdateWidget(GroupRegistrationForm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final refusedName = widget.state.failure.fold(
-      () => false,
-      (failure) => failure is GroupNameNotAllowedFailure,
-    );
-    final wasRefused = oldWidget.state.failure.fold(
-      () => false,
-      (failure) => failure is GroupNameNotAllowedFailure,
-    );
-
-    if (refusedName && !wasRefused) {
+    if (widget.state.isGroupNameRefused &&
+        !oldWidget.state.isGroupNameRefused) {
       _groupNameFocus.requestFocus();
     } else if (widget.state.submitAttempts > oldWidget.state.submitAttempts &&
         !widget.state.registration.isValid) {
@@ -157,10 +148,7 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
     final state = widget.state;
     final registration = state.registration;
     final showErrors = state.hasAttemptedSubmit;
-    final nameRefused = state.failure.fold(
-      () => false,
-      (failure) => failure is GroupNameNotAllowedFailure,
-    );
+    final nameRefused = state.isGroupNameRefused;
 
     String? error(Either<ValueFailure<dynamic>, Unit> validation) =>
         showErrors ? userSignUpValidationMessage(l10n, validation) : null;

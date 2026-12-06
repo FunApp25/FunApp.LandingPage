@@ -52,4 +52,10 @@ abstract class GroupRegistrationFormState with _$GroupRegistrationFormState {
   /// The latest settled failure, when any.
   Option<GroupRegistrationFailure> get failure =>
       submissionResult.bind((result) => result.fold(some, (_) => none()));
+
+  /// Whether the latest attempt was refused by group-name moderation.
+  bool get isGroupNameRefused => failure.fold(
+    () => false,
+    (failure) => failure is GroupNameNotAllowedFailure,
+  );
 }

@@ -30,6 +30,10 @@ final class HorizontalHeader extends StatelessWidget {
   /// Opens the Here & Now queue-sign-up route.
   final VoidCallback? onContactSelected;
 
+  static const _figmaItemSpacing = 16.0;
+  static const _figmaCtaGap = 44.0;
+  static const _ctaMaxWidth = 200.0;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -52,9 +56,9 @@ final class HorizontalHeader extends StatelessWidget {
       final figmaSpacingWidth =
           AppSizes.headerWordmarkWidth +
           labelsWidth +
-          (16 * (navigationItems.length - 1)) +
-          44 +
-          200;
+          (_figmaItemSpacing * (navigationItems.length - 1)) +
+          _figmaCtaGap +
+          _ctaMaxWidth;
       final usesFigmaSpacing =
           constraints.maxWidth >= 1280 &&
           constraints.maxWidth >= figmaSpacingWidth;
@@ -65,10 +69,13 @@ final class HorizontalHeader extends StatelessWidget {
           children: [
             HeaderLogo(onSelected: onLogoSelected),
             const Spacer(),
-            HeaderNavigationRow(items: navigationItems, itemSpacing: 16),
-            const SizedBox(width: 44),
+            HeaderNavigationRow(
+              items: navigationItems,
+              itemSpacing: _figmaItemSpacing,
+            ),
+            const SizedBox(width: _figmaCtaGap),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 200),
+              constraints: const BoxConstraints(maxWidth: _ctaMaxWidth),
               child: LandingCtaButton(
                 key: const Key('landingHeaderContactCta'),
                 label: contactLabel,
@@ -93,7 +100,7 @@ final class HorizontalHeader extends StatelessWidget {
             ),
             const SizedBox(width: 20),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 200),
+              constraints: const BoxConstraints(maxWidth: _ctaMaxWidth),
               child: LandingCtaButton(
                 key: const Key('landingHeaderContactCta'),
                 label: contactLabel,
