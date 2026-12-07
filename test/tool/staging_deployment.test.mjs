@@ -347,6 +347,14 @@ test('actual workflow revision check admits only current dev HEAD and fails clos
   }
 });
 
+test('staging workflow installs registration Worker runtime dependencies before any Wrangler bundling', () => {
+  const workflow = readFileSync('.github/workflows/deploy-staging-site.yml', 'utf8');
+  const install = workflow.indexOf('npm ci --omit=dev --prefix cloudflare/venue-interest-worker');
+  assert.ok(install > 0);
+  assert.ok(install < workflow.indexOf('--dry-run'));
+  assert.ok(install < workflow.indexOf('wrangler.mjs" deploy --env=""'));
+});
+
 test('CLI preflight never logs credentials, responses or provider exceptions', () => {
   for (const failure of ['403', 'timeout', 'malformed']) {
     const secret = 'response-secret-never-log';
