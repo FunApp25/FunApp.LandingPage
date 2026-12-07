@@ -171,7 +171,8 @@ void main() {
       setTestSurface(tester, example.size);
       await pumpLandingApp(tester);
 
-      expect(find.byType(LandingPromotionalCard), findsNWidgets(2));
+      expect(find.byType(LandingPromotionalCard), findsNWidgets(3));
+      _expectGroupsCardLayout(tester, example.layout);
       for (final prefix in ['foundingFriends', 'venueCard']) {
         expect(
           find.byKey(Key('$prefix${example.layout}Layout')),
@@ -436,6 +437,17 @@ void main() {
       'I Run a Venue...',
     );
 
+    expectHeaderSemantics(
+      tester,
+      const Key('groupsIntroductionHeadingSemantics'),
+      'I Run a Club, Group or Society',
+    );
+    expectHeaderSemantics(
+      tester,
+      const Key('groupsCardHeadingSemantics'),
+      'I Run a Club, Group or Society…',
+    );
+
     _expectImageSemantics(
       tester,
       const Key('foundingFriendsImageSemantics'),
@@ -503,7 +515,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byType(LandingCtaButton), findsNWidgets(4));
+    expect(find.byType(LandingCtaButton), findsNWidgets(5));
     semantics.dispose();
   });
 
@@ -586,4 +598,29 @@ void _expectImageSemantics(
   final data = tester.getSemantics(find.byKey(key)).getSemanticsData();
   expect(data.label, expectedLabel);
   expect(data.flagsCollection.isImage, isTrue);
+}
+
+void _expectGroupsCardLayout(WidgetTester tester, String layout) {
+  expect(find.byKey(Key('groupsCard${layout}Layout')), findsOneWidget);
+  final cardRect = tester.getRect(find.byKey(const Key('groupsCardCardClip')));
+  final contentRect = tester.getRect(
+    find.byKey(const Key('groupsCardContentBounds')),
+  );
+  final artworkRect = tester.getRect(
+    find.byKey(const Key('groupsCardArtworkViewport')),
+  );
+  final ctaRect = tester.getRect(find.byKey(const Key('groupsCardCta')));
+  expect(ctaRect.left, greaterThanOrEqualTo(cardRect.left));
+  expect(ctaRect.right, lessThanOrEqualTo(cardRect.right));
+  if (layout == 'Narrow') {
+    expect(contentRect.bottom, lessThan(artworkRect.top));
+  } else {
+    expect(contentRect.left, lessThan(artworkRect.left));
+  }
+  if (layout == 'Wide') {
+    expect(cardRect.width, 1360);
+    expect(artworkRect.size, const Size(673, 410));
+    expect(contentRect.left - cardRect.left, 140);
+    expect(cardRect.right - artworkRect.left, 644);
+  }
 }

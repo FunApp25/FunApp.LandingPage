@@ -54,6 +54,7 @@ final class VenuePageIntroduction extends StatelessWidget {
           const SizedBox(height: 14),
           Semantics(
             header: true,
+            headingLevel: 1,
             child: Text(
               l10n.venuePageHeading,
               key: const Key('venuePageHeading'),

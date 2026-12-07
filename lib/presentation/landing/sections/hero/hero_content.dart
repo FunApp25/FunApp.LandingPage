@@ -78,6 +78,7 @@ final class HeroContent extends StatelessWidget {
           key: const Key('heroHeadlineSemantics'),
           label: headlineLabel,
           header: true,
+          headingLevel: 1,
           excludeSemantics: true,
           child: Text.rich(
             key: const Key('heroHeadlineText'),

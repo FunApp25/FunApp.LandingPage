@@ -11,6 +11,7 @@ final class HereAndNowRegistrationDto {
     required this.gender,
     required this.usageReason,
     required this.marketingConsent,
+    this.referralCode,
   });
 
   /// Extracts values from an aggregate already validated by its repository.
@@ -27,6 +28,10 @@ final class HereAndNowRegistrationDto {
     ),
     usageReason: registration.usageReason.toNullable(),
     marketingConsent: registration.marketingConsent,
+    referralCode: registration.referralCode.fold(
+      () => null,
+      (code) => code.value,
+    ),
   );
 
   /// Validated first name, preserved without normalization.
@@ -49,4 +54,7 @@ final class HereAndNowRegistrationDto {
 
   /// Optional marketing email preference.
   final bool marketingConsent;
+
+  /// Canonical group invitation code retained by the member, when any.
+  final String? referralCode;
 }

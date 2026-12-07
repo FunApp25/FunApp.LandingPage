@@ -37,6 +37,14 @@ List<FaqItemContent> buildFaqItems(AppLocalizations l10n) => [
     ],
   ),
   FaqItemContent(
+    question: l10n.landingFaqGroupsEligibilityQuestion,
+    paragraphs: [FaqParagraphContent(l10n.landingFaqGroupsEligibilityAnswer)],
+  ),
+  FaqItemContent(
+    question: l10n.landingFaqGroupsCostQuestion,
+    paragraphs: [FaqParagraphContent(l10n.landingFaqGroupsCostAnswer)],
+  ),
+  FaqItemContent(
     question: l10n.landingFaqLifetimeQuestion,
     paragraphs: [
       FaqParagraphContent(l10n.landingFaqLifetimeAnswer1),

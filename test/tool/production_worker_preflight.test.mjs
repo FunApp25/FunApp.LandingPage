@@ -27,9 +27,12 @@ const venue = {
   HUBSPOT_VENUE_FORM_GUID: '01234567-89ab-cdef-0123-456789abcdef',
   HERE_AND_NOW_SUBMISSIONS_ENABLED: 'false',
   FOUNDING_FRIEND_SUBMISSIONS_ENABLED: 'false',
+  SOCIETY_SUBMISSIONS_ENABLED: 'false',
 };
 const hereAndNowGuid = '11111111-1111-1111-1111-111111111111';
 const foundingFriendGuid = '22222222-2222-2222-2222-222222222222';
+const societyGuid = '33333333-3333-3333-3333-333333333333';
+const groupsSecret = 'synthetic-groups-hmac-secret-for-release-tests';
 const payment = {
   ...cloudflare,
   ...mainPush,
@@ -119,6 +122,37 @@ for (const [project, baseEnv] of [
         assert.throws(() => check({ ...venue, HUBSPOT_VENUE_FORM_GUID: 'not-a-guid' }), /HUBSPOT_VENUE_FORM_GUID/);
       });
 
+      it('pins the production D1 binding and rejects staging, missing or extra databases', () => {
+        const [database] = config.d1_databases;
+        assert.equal(database.binding, 'GROUPS_DB');
+        assert.equal(database.database_name, 'funapp-groups-production');
+        assert.equal(database.database_id, '9a77ad14-66e1-404d-bae9-d37361cb9b19');
+        for (const d1_databases of [
+          undefined,
+          [],
+          [{ ...database, database_id: 'b1921b68-20c9-4633-8765-c6469e6d6326' }],
+          [{ ...database, database_name: 'funapp-groups-staging' }],
+          [{ ...database, binding: 'OTHER_DB' }],
+          [database, database],
+        ]) {
+          assert.throws(() => check(venue, { d1_databases }), /production D1 binding: GROUPS_DB/);
+        }
+      });
+
+      it('requires a distinct Society form and an independent HMAC secret only when enabled', () => {
+        const enabled = { ...venue, SOCIETY_SUBMISSIONS_ENABLED: 'true', HUBSPOT_SOCIETY_FORM_GUID: societyGuid, GROUPS_HMAC_SECRET: groupsSecret };
+        check(enabled);
+        check({ ...venue, HUBSPOT_SOCIETY_FORM_GUID: 'invalid', GROUPS_HMAC_SECRET: 'short' });
+        for (const guid of [undefined, 'invalid', venue.HUBSPOT_VENUE_FORM_GUID, hereAndNowGuid.toUpperCase()]) {
+          assert.throws(() => check({ ...enabled, HUBSPOT_SOCIETY_FORM_GUID: guid, HUBSPOT_HERE_AND_NOW_FORM_GUID: hereAndNowGuid }),
+            /distinct valid HUBSPOT_SOCIETY_FORM_GUID/);
+        }
+        assert.throws(() => check({ ...enabled, HUBSPOT_FOUNDING_FRIEND_FORM_GUID: societyGuid }), /distinct valid HUBSPOT_SOCIETY_FORM_GUID/);
+        for (const secret of [undefined, '', 'x'.repeat(31), `${'x'.repeat(32)}\n`, cloudflare.CLOUDFLARE_API_TOKEN]) {
+          assert.throws(() => check({ ...enabled, GROUPS_HMAC_SECRET: secret }), /GROUPS_HMAC_SECRET/);
+        }
+      });
+
       it('requires the canonical Venue form and checks the optional GitHub legacy value', () => {
         check({ ...venue, HUBSPOT_FORM_GUID: venue.HUBSPOT_VENUE_FORM_GUID.toUpperCase() });
         assert.throws(() => check({ ...venue, HUBSPOT_FORM_GUID: hereAndNowGuid }), /conflicts/);
@@ -153,6 +187,9 @@ const allEnabled = {
   ...releaseEnv,
   HERE_AND_NOW_SUBMISSIONS_ENABLED: 'true',
   FOUNDING_FRIEND_SUBMISSIONS_ENABLED: 'true',
+  SOCIETY_SUBMISSIONS_ENABLED: 'true',
+  HUBSPOT_SOCIETY_FORM_GUID: societyGuid,
+  GROUPS_HMAC_SECRET: groupsSecret,
   PAYMENT_CREATION_ENABLED: 'true',
   HUBSPOT_HERE_AND_NOW_FORM_GUID: hereAndNowGuid,
   HUBSPOT_FOUNDING_FRIEND_FORM_GUID: foundingFriendGuid,
@@ -160,6 +197,7 @@ const allEnabled = {
 const dispatchAuthorizations = {
   AUTHORIZE_HERE_AND_NOW_SUBMISSIONS: 'true',
   AUTHORIZE_FOUNDING_FRIEND_SUBMISSIONS: 'true',
+  AUTHORIZE_SOCIETY_SUBMISSIONS: 'true',
   AUTHORIZE_PAYMENT_CREATION: 'true',
 };
 const workerNames = {
@@ -230,6 +268,7 @@ function mockWrangler(calls, release, failAt) {
         const expected = [
           `HERE_AND_NOW_SUBMISSIONS_ENABLED:${release.HERE_AND_NOW_SUBMISSIONS_ENABLED}`,
           `FOUNDING_FRIEND_SUBMISSIONS_ENABLED:${release.FOUNDING_FRIEND_SUBMISSIONS_ENABLED}`,
+          `SOCIETY_SUBMISSIONS_ENABLED:${release.SOCIETY_SUBMISSIONS_ENABLED}`,
           `HUBSPOT_PORTAL_ID:${venue.HUBSPOT_PORTAL_ID}`,
           `HUBSPOT_VENUE_FORM_GUID:${venue.HUBSPOT_VENUE_FORM_GUID}`,
         ];
@@ -239,8 +278,17 @@ function mockWrangler(calls, release, failAt) {
         if (release.FOUNDING_FRIEND_SUBMISSIONS_ENABLED === 'true') {
           expected.push(`HUBSPOT_FOUNDING_FRIEND_FORM_GUID:${foundingFriendGuid}`);
         }
+        if (release.SOCIETY_SUBMISSIONS_ENABLED === 'true') {
+          expected.push(`HUBSPOT_SOCIETY_FORM_GUID:${societyGuid}`);
+        }
         assert.deepEqual(vars, expected);
-        assert.ok(!args.includes('--secrets-file'));
+        if (release.SOCIETY_SUBMISSIONS_ENABLED === 'true') {
+          const file = args[args.indexOf('--secrets-file') + 1];
+          assert.equal(statSync(file).mode & 0o777, 0o600);
+          assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { GROUPS_HMAC_SECRET: groupsSecret });
+        } else {
+          assert.ok(!args.includes('--secrets-file'));
+        }
       } else {
         const file = args[args.indexOf('--secrets-file') + 1];
         assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -278,6 +326,9 @@ describe('production release', () => {
     await assert.rejects(preflightProductionRelease(allEnabled, providerFixture({
       binding: { name: 'HUBSPOT_VENUE_FORM_GUID', type: 'secret_text' },
     })), /binding type conflict/);
+    await assert.rejects(preflightProductionRelease(allEnabled, providerFixture({
+      binding: { name: 'GROUPS_HMAC_SECRET', type: 'plain_text', text: 'exposed' },
+    })), /binding type conflict/);
     await assert.rejects(preflightProductionRelease({
       ...releaseEnv,
       GITHUB_EVENT_NAME: 'workflow_dispatch',
@@ -295,7 +346,7 @@ describe('production release', () => {
   });
 
   it('requires every flag to be explicitly true or false before provider I/O', async () => {
-    for (const flag of ['HERE_AND_NOW_SUBMISSIONS_ENABLED', 'FOUNDING_FRIEND_SUBMISSIONS_ENABLED', 'PAYMENT_CREATION_ENABLED']) {
+    for (const flag of ['HERE_AND_NOW_SUBMISSIONS_ENABLED', 'FOUNDING_FRIEND_SUBMISSIONS_ENABLED', 'SOCIETY_SUBMISSIONS_ENABLED', 'PAYMENT_CREATION_ENABLED']) {
       for (const value of [undefined, '', 'True', ' true']) {
         await assert.rejects(preflightProductionRelease({ ...allEnabled, [flag]: value },
           () => assert.fail('Provider I/O with invalid activation flag')), new RegExp(`${flag} must be exactly true or false`));
@@ -353,12 +404,13 @@ describe('production release', () => {
   it('deploys the exact configured state for every activation combination on a current main push', async (t) => {
     const base = mkdtempSync(join(tmpdir(), 'production-release-test-'));
     t.after(() => rmSync(base, { recursive: true, force: true }));
-    for (const mask of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    for (const mask of Array.from({ length: 16 }, (_, index) => index)) {
       const release = {
         ...allEnabled,
         HERE_AND_NOW_SUBMISSIONS_ENABLED: String(Boolean(mask & 1)),
         FOUNDING_FRIEND_SUBMISSIONS_ENABLED: String(Boolean(mask & 2)),
-        PAYMENT_CREATION_ENABLED: String(Boolean(mask & 4)),
+        SOCIETY_SUBMISSIONS_ENABLED: String(Boolean(mask & 4)),
+        PAYMENT_CREATION_ENABLED: String(Boolean(mask & 8)),
         RUNNER_TEMP: base,
       };
       const calls = [];

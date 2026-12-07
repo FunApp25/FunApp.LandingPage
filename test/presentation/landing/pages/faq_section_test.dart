@@ -38,6 +38,8 @@ const _cancelAnswerFourth =
 void main() {
   const englishQuestions = [
     'Is Fun App free?',
+    'Can my club, group or society use Fun App?',
+    'Does it cost our group anything?',
     'Is a Lifetime subscription really lifetime?',
     'Can I change my mind and cancel my subscription?',
     'What photo should I use?',
@@ -117,6 +119,31 @@ void main() {
     semantics.dispose();
   });
 
+  test('approved group FAQs follow the cost question in every locale', () {
+    final english = lookupAppLocalizations(const Locale('en'));
+    expect(
+      english.landingFaqGroupsEligibilityAnswer,
+      'Yes! Uni societies, sports clubs, hobby groups, community groups and '
+      'more can arrange and promote their socials on Fun App, help new '
+      'members find them and enjoy a warm welcome at partner venues.',
+    );
+    expect(
+      english.landingFaqGroupsCostAnswer,
+      'Nothing at all. Fun App is free for clubs, groups or societies, and '
+      'members who join early get Here & Now membership free for six months '
+      'from launch.',
+    );
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = lookupAppLocalizations(locale);
+      final items = buildFaqItems(l10n);
+      expect(items[0].question, l10n.landingFaqFreeQuestion);
+      expect(items[1].question, l10n.landingFaqGroupsEligibilityQuestion);
+      expect(items[2].question, l10n.landingFaqGroupsCostQuestion);
+      expect(items[3].question, l10n.landingFaqLifetimeQuestion);
+      expect(items, hasLength(15));
+    }
+  });
+
   testWidgets('builds the ordered FAQ collection and emphasis metadata', (
     tester,
   ) async {
@@ -134,7 +161,7 @@ void main() {
       ]),
     );
     expect(
-      items[2].paragraphs.map((paragraph) => paragraph.text),
+      items[4].paragraphs.map((paragraph) => paragraph.text),
       orderedEquals(const [
         _cancelAnswerFirst,
         _cancelAnswerSecond,
@@ -143,11 +170,11 @@ void main() {
       ]),
     );
     expect(
-      items[6].paragraphs[1].emphasizedTerms,
+      items[8].paragraphs[1].emphasizedTerms,
       [l10n.landingFaqSharedIntentTerm],
     );
     expect(
-      items[8].paragraphs[1].emphasizedTerms,
+      items[10].paragraphs[1].emphasizedTerms,
       ['Safe Guard', 'Footprint'],
     );
   });
@@ -165,7 +192,7 @@ void main() {
       findsOneWidget,
     );
 
-    for (final index in [1, 6, 8, 9, 10, 12]) {
+    for (final index in [3, 8, 10, 11, 12, 14]) {
       await _toggle(tester, index);
     }
 

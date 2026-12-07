@@ -34,6 +34,13 @@ application is a Flutter Web-only project deployed through GitHub Pages.
   Forwarding requires Cloudflare routing, Worker configuration, and the
   approved HubSpot form. Production Stripe Checkout creation has its own
   disabled-by-default flag.
+  A groups and societies registration backend (D1 plus the registration
+  Worker, disabled by default in production) is paired with the Flutter group
+  registration form at `/#/groups` and `/#/societies`, its shareable invitation
+  thank-you page, and referral-aware Here & Now sign-up; see
+  [Groups and societies registration](#groups-and-societies-registration-d1).
+  The flows were exercised in Chrome against the local Worker and D1; a
+  pixel-level comparison with Figma remains a design review item.
   Injected test repositories can confirm the existing Here & Now success
   presentation. After a confirmed Founding Friend registration, the separate
   payment workflow prepares a server-owned one-time Stripe-hosted Checkout for
@@ -104,6 +111,27 @@ application is a Flutter Web-only project deployed through GitHub Pages.
   `puro dart run tool/verify_web_resources.dart` after artifact preparation.
   CanvasKit filenames are not version-hashed: retain host cache revalidation;
   do not add an immutable cache policy to `canvaskit/`.
+- `web/index.html` shows a small HTML/CSS loading shell (logo and brand dots;
+  its only text is the failure message described below) and inlines Flutter's generated bootstrap through the
+  `{{flutter_bootstrap_js}}` template. The shell is removed on the engine's
+  `flutter-first-frame` event. `bootstrapApp` first loads the Manrope and
+  Instrument Serif fonts, the header logo and, on the landing route, the hero
+  artwork (guarded by a 5-second timeout), because the engine reports its
+  first frame before those assets arrive. Script or engine failures, unhandled
+  rejections and a 30-second slow start reveal a reload message in the shell;
+  its handlers and timer are removed at handoff so later errors cannot bring it
+  back. The message is selected from the browser's languages (English,
+  Spanish, Welsh, Belarusian; English fallback) because Flutter localization
+  does not exist yet. The Spanish, Welsh and Belarusian wording is drafted
+  and still needs native review; keep its language codes in step with
+  `lib/l10n/` (`test/tool/loading_shell.test.mjs` checks this). Flutter
+  semantics are enabled at startup through `enableWebSemantics()` (one
+  app-lifetime handle); otherwise Flutter Web builds them only after a user
+  activates its hidden accessibility placeholder. The landing hero, sign-up,
+  Venue, Groups and Societies page titles are level-one headings, as the
+  legal documents already were. Keep the exact production `robots` and
+  `canonical` tags in `web/index.html`: the staging preparation tool rewrites
+  them by exact match.
 - Flutter localization supports complete application-UI catalogs for English,
   Spanish, Welsh, and Belarusian, with English as the source and unsupported-
   locale fallback language. Published legal documents remain English (`en-GB`); interface labels are
@@ -188,9 +216,12 @@ VS Code and VSCodium use the shared Chrome launch profiles in
   `FUN_APP_VENUE_BOOKING_URL` from the ignored root `.env` and explicitly
   keeps registration and payment deferred. The equivalent terminal launch is
   shown below.
-- **Fun App Landing + Mock Registration** starts the registration Worker and
-  the **Development (Mock Registration)** Flutter profile. Use it to test
-  Here & Now registration at `http://localhost:7357` with payment deferred.
+- **Fun App Landing + Local Registration Worker** starts the registration
+  Worker and the **Development (Mock Registration)** Flutter profile. Use it to
+  test Group, society and Here & Now registration, invitation lookup and
+  referral claims at `http://localhost:7357` with payment deferred. The Worker
+  code and local D1 database are real; HubSpot is mocked. See
+  [Which backend does a manual test exercise?](#which-backend-does-a-manual-test-exercise).
 - **Fun App Landing + Mock Registration and Payment** starts both mock Workers
   and the **Development (Mock Registration + Payment)** Flutter profile. Use
   it for the deterministic Founding Friend registration and Checkout journey.
@@ -285,7 +316,7 @@ its existing site protection.
 | Local fake development | Default UI work with no registration or payment I/O. Venue submissions are deterministic local success; user registration and payment fail closed. | `puro flutter run -d chrome -t lib/main_dev.dart --no-web-resources-cdn`; build-only: `puro flutter build web --no-web-resources-cdn -t lib/main_dev.dart` | **Fun App Landing — Development** (first/default). | Flutter-selected localhost; build output is `build/web`. | Booking configuration is optional. The default mode requires no external services. |
 | Local booking configuration | Use the configured scheduler with deferred registration and payment. | Use the booking terminal launch above. | **Fun App Landing — Development (Booking .env)** | Flutter-selected localhost. | Set `FUN_APP_VENUE_BOOKING_URL` in the ignored root `.env`. |
 | Local direct HubSpot testing | Explicit browser-to-HubSpot testing for Here & Now and Founding Friend only. | `puro flutter run -d chrome -t lib/main_dev.dart --dart-define-from-file=.env --dart-define=FUN_APP_REGISTRATION_TRANSPORT=direct_hubspot --dart-define=FUN_APP_PAYMENT_TRANSPORT=deferred` | **Fun App Landing — Development (Direct HubSpot)** | Flutter-selected localhost. | Copy `.env.example` to ignored `.env` and set the public portal and two registration form IDs. No private token belongs in Flutter. |
-| Local mocked registration Worker | Exercise first-party registration serialization, validation, rate limiting, and deterministic responses without starting payment. | Start `npm run dev` in `cloudflare/venue-interest-worker`, then run `lib/main_dev.dart` on port `7357` with `.env`, `FUN_APP_REGISTRATION_TRANSPORT=local_worker`, and `FUN_APP_PAYMENT_TRANSPORT=deferred`. | **Fun App Landing + Mock Registration** compound. | Flutter at `http://localhost:7357`; registration Worker at `http://localhost:8787`. | Copy the registration `.dev.vars.example` to ignored `.dev.vars` and root `.env.example` to ignored `.env`. |
+| Local registration Worker with local D1 (mocked HubSpot) | Exercise Group, society and Here & Now registration, invitation lookup, referral claims, serialization, validation, rate limiting, and deterministic provider responses without starting payment. | Start `npm run dev` in `cloudflare/venue-interest-worker`, then run `lib/main_dev.dart` on port `7357` with `.env`, `FUN_APP_REGISTRATION_TRANSPORT=local_worker`, and `FUN_APP_PAYMENT_TRANSPORT=deferred`. | **Fun App Landing + Local Registration Worker** compound. | Flutter at `http://localhost:7357`; registration Worker at `http://localhost:8787`. | Copy the registration `.dev.vars.example` to ignored `.dev.vars` and root `.env.example` to ignored `.env`, then apply the local D1 migrations once (see [Groups and societies registration](#groups-and-societies-registration-d1)). |
 | Local mocked Worker integration | Exercise registration plus the complete deterministic Checkout/verification journey, without HubSpot or Stripe. | Start registration `npm run dev` and payment `npm run dev:mock`, then run `lib/main_dev.dart` on port `7357` with both `local_worker` defines. | **Fun App Landing + Mock Registration and Payment** compound. | Flutter at `http://localhost:7357`; Workers at ports `8787` and `8788`. | Same ignored `.env` and registration `.dev.vars`; payment `dev:mock` needs no file or credential. Copy its `.dev.vars.example` only to choose another scenario. |
 | Production-mode local run/build | Compile or inspect the exact production composition without deploying it. | Run: `puro flutter run -d chrome -t lib/main_prod.dart`; build: `puro flutter build web --no-web-resources-cdn -t lib/main_prod.dart`, then `puro dart run tool/prepare_intermediate_release_artifact.dart`. | **Fun App Landing — Production (Local Inspection)** | Localhost when run; `build/web` when built. | Venue and both registrations resolve to localhost. Payment routes target `https://funapp.world`, subject to browser CORS. Builds make no requests. |
 | Staging artifact build | Compile the staging composition and produce an upload-safe artifact. This is a build, not a supported local integration runtime. | `puro flutter build web --no-web-resources-cdn -t lib/main_staging.dart`, then `puro dart run tool/prepare_staging_release_artifact.dart`. | No extra launch configuration; use the terminal tasks above to avoid implying localhost is staging. | `build/web` only. The preparation tool removes `CNAME`, rejects bundled local legal assets, and adds staging canonical/noindex metadata. | Booking configuration is optional. No provider credential is required. Registration and payment requests target `https://staging.funapp.world`. |
@@ -300,7 +331,9 @@ The standalone Worker commands are also supported execution modes:
   deploying.
 - `cloudflare/venue-interest-worker`: `npm run dev` is loopback-only and mock-only;
   `npm run typecheck`, `npm test`, `npm run wrangler:validate`, and
-  `npm run wrangler:validate:staging` validate without deploying.
+  `npm run wrangler:validate:staging` validate without deploying. Group routes
+  additionally need the local database: run `npx wrangler d1 migrations apply
+  GROUPS_DB --local` once (see [Groups and societies registration](#groups-and-societies-registration-d1)).
 - `cloudflare/founding-friend-payment-worker`: `npm run dev:mock` is the
   credential-free default; `npm run dev` reads an ignored `.dev.vars` for a
   selected local scenario. The same typecheck, test, and two Wrangler dry-run
@@ -312,19 +345,33 @@ The standalone Worker commands are also supported execution modes:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Local fake development | In-memory fake success | Deferred/fail-closed | Unavailable | Deferred/fail-closed | Unavailable | No | No | Implemented; local-only. |
 | Local direct HubSpot testing | In-memory fake success | Direct public HubSpot Forms API | **Real** development-selected forms | Deferred/fail-closed | Unavailable | **Can create HubSpot form records** when a developer submits | Cannot change production infrastructure, but supplied IDs may identify real HubSpot forms | Implemented; use only for explicitly authorized tests. |
-| Local mocked registration Worker | In-memory fake success | Local registration Worker | Mocked, no upstream call | Deferred/fail-closed | Unavailable | No | No | Implemented; deterministic. |
+| Local registration Worker with local D1 | In-memory fake success | Local registration Worker; Group registration and referral lookup use the same Worker and its local D1 | Mocked, no upstream call | Deferred/fail-closed | Unavailable | No | No | Implemented; deterministic. |
 | Local mocked Worker integration | In-memory fake success | Local registration Worker | Mocked, no upstream call | Local payment Worker | Mocked, no upstream call | No | No | Implemented; deterministic. |
 | Production-mode local run | Same-origin localhost request | Both registrations resolve to localhost | Requires separate local routing | Fixed `https://funapp.world` payment endpoints, subject to browser CORS | Production payment service boundary | No during build; runtime payment routes can attempt production requests | Payment requests target production | Use local mocked Worker integration for payment development. |
 | Staging artifact build | No runtime activity | No runtime activity | No runtime activity | No runtime activity | No runtime activity | No | No | Implemented build path; artifact is not deployed. |
 | Hosted staging | In-memory fake success; no staging Venue API route | `funapp-registration-forms-staging` staging-only adapter | Mocked, with no HubSpot identifiers or fallback | `funapp-founding-friend-payment-staging` | Stripe **sandbox only**; creation follows the required `STAGING_PAYMENT_CREATION_ENABLED` environment variable | Can create sandbox Checkout/Customer/payment records while enabled; never HubSpot records | No, when the documented identities/routes/Environment are used | Automated deployment verified; registration, sandbox Checkout and verification reported successful by the operator. See [operational status](#operational-configuration-and-rollback). |
 | Hosted production | `funapp-registration-forms` keeps the existing Venue submission path to HubSpot | Both forms are Worker-backed and controlled by independent release flags | Venue and each enabled registration's approved form | `funapp-founding-friend-payment` serves creation and verification | Live-mode configuration required | Venue and enabled registrations can create HubSpot records. Enabled Checkout can create live Stripe records. | This is production | Activation follows the [production release](#production-release). |
 
+### Which backend does a manual test exercise?
+
+| Goal | How | Real | Mocked or absent |
+| --- | --- | --- | --- |
+| Local Group, society and Here & Now testing | **Fun App Landing + Local Registration Worker** | Flutter Web; the registration Worker code (validation, moderation, idempotency, referral lookup and claims, synchronization state); a local SQLite D1 with migrations `0001`–`0003`; the rate limiter | HubSpot (`HUBSPOT_MOCK_SCENARIO` is mandatory on loopback, so no upstream call is possible); payment is deferred |
+| Hosted staging | Open `https://staging.funapp.world` behind Cloudflare Access after a `dev` deployment | The deployed staging Worker and staging D1 | HubSpot (`src/staging.ts` performs no HubSpot I/O); Stripe is sandbox-only |
+| Real HubSpot for Group registration | Not available locally or in staging | Production Worker only, once `SOCIETY_SUBMISSIONS_ENABLED` is `true` | Follow the [activation gate](#groups-and-societies-registration-d1): one authorized synthetic submission through the production Worker and form |
+| Real HubSpot from the browser | **Development (Direct HubSpot)** | Here & Now and Founding Friend only, through the public Forms API | Group registration stays deferred; this mode says nothing about the Group Worker |
+
+A local Flutter run cannot target staging: the staging entrypoint uses the fixed
+staging origin and the staging Worker sends CORS headers only to loopback
+development origins. Payment is real Stripe only in hosted staging (sandbox) and
+production.
+
 ### Trigger matrix
 
 | Event or command | Builds/tests | Deploys | Target and safety boundary |
 | --- | --- | --- | --- |
 | Press Run in VSCodium | Starts only the selected launch configuration. The first/default choice is fake development. | Nothing | The profile name identifies the booking, mock integration, direct HubSpot, or production inspection mode. |
-| Start **Landing + Mock Registration** | Starts Flutter plus the registration mock. | Nothing | Localhost only; payment remains deferred. |
+| Start **Landing + Local Registration Worker** | Starts Flutter plus the registration Worker (local D1, mocked HubSpot). | Nothing | Localhost only; payment remains deferred. |
 | Start **Landing + Mock Registration and Payment** | Starts Flutter plus both deterministic Workers. | Nothing | Localhost only; no HubSpot or Stripe request. |
 | Run any local `flutter build web --no-web-resources-cdn` command | Compiles the selected entrypoint into `build/web`. | Nothing | Build commands perform no provider I/O. Run the matching artifact preparation command before upload. |
 | Push a feature branch other than `dev` or `main` | No repository workflow is triggered solely by the push. | Nothing | No staging Worker uses Cloudflare Git integration or an automatic repository trigger. |
@@ -366,12 +413,15 @@ Custom Domain, the intended dashboard-managed Worker Routes are:
 staging.funapp.world/api/registrations/*
   -> funapp-registration-forms-staging
 
+staging.funapp.world/api/groups/*
+  -> funapp-registration-forms-staging
+
 staging.funapp.world/api/founding-friend-payments/*
   -> funapp-founding-friend-payment-staging
 ```
 
 Cloudflare creates the DNS record and certificate for a Worker Custom Domain.
-The two more-specific Routes then take precedence over that site origin and send
+The more-specific Routes then take precedence over that site origin and send
 only the API families to their isolated Workers. Those Workers still accept
 only their exact supported paths and return `404` for other suffixes. If a
 Route is absent or incorrect, the site Worker also fails closed for every
@@ -397,7 +447,8 @@ Public, source-controlled staging configuration:
   SPA fallback enabled, `/api` fallback blocked, `workers.dev` disabled, preview
   URLs disabled, and no route or custom domain in source.
 - Registration Worker: `funapp-registration-forms-staging`, staging entrypoint,
-  deterministic mock enabled, rate namespace `2001`, no HubSpot identifiers.
+  deterministic mock enabled, rate namespace `2001`, no HubSpot identifiers,
+  and the isolated D1 database `funapp-groups-staging` bound as `GROUPS_DB`.
 - Payment Worker: `funapp-founding-friend-payment-staging`,
   `STRIPE_EXPECTED_LIVEMODE=false`, staging return/cancel origin, and source
   rate namespace `2002`. Source-only fail-closed Price/tax placeholders and the
@@ -417,6 +468,7 @@ managed outside source control):
 | Secret | `CLOUDFLARE_WORKERS_API_TOKEN` | Existing least-privilege token limited to the two staging API Workers, including settings read and code deployment. No permissions are broadened automatically. |
 | Secret | `STRIPE_SANDBOX_RESTRICTED_KEY` | Restricted key beginning `rk_test_`; the workflow rejects live or standard secret keys. |
 | Secret | `STAGING_PURCHASE_REFERENCE_SECRET` | Independent random value of at least 32 characters, never shared with production. |
+| Secret | `STAGING_GROUPS_HMAC_SECRET` | Independent random value of at least 32 characters, mapped to the registration Worker's `GROUPS_HMAC_SECRET`; never shared with production. |
 
 `STRIPE_SANDBOX_RESTRICTED_KEY` is the canonical GitHub staging secret name;
 deployment maps it to the Worker's `STRIPE_SECRET_KEY` binding. If the GitHub
@@ -857,8 +909,8 @@ Fake local values live only in the tracked `.dev.vars.example`; copy that file
 to an ignored `.dev.vars` for local Wrangler development. Its required mock
 scenario makes both Venue and registration submissions deterministic and
 prevents HubSpot I/O. Start it with `npm run dev`; copy `.env.example` to the
-ignored root `.env`; then use **Fun App Landing + Mock Registration**. Change
-`HUBSPOT_MOCK_SCENARIO` and restart Wrangler to exercise `success`,
+ignored root `.env`; apply the local D1 migrations once; then use
+**Fun App Landing + Local Registration Worker**. Change `HUBSPOT_MOCK_SCENARIO` and restart Wrangler to exercise `success`,
 `provider_rejection`, `rate_limited`, `provider_unavailable`,
 `network_failure`, or `timeout`. Send malformed JSON or omit a required field
 to exercise request validation.
@@ -866,6 +918,7 @@ to exercise request validation.
 ```bash
 cd cloudflare/venue-interest-worker
 cp .dev.vars.example .dev.vars
+npx wrangler d1 migrations apply GROUPS_DB --local   # once; local database only
 npm run dev
 ```
 
@@ -923,6 +976,486 @@ HubSpot form, with the associated fields and consent settings managed in HubSpot
 The existing dashboard routing sends
 `funapp.world/api/venue-interest*` and `funapp.world/api/registrations/*` to
 `funapp-registration-forms`. The Worker handles the exact paths above.
+
+### Groups and societies registration (D1)
+
+The same Worker also serves the groups and societies backend. Flutter now has
+the registration form and thank-you page (below). **No confirmation email,
+account or mobile-backend integration exists**, and production group
+registration is disabled by default.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /api/registrations/society` | Register one group. Body is an exact schema (unknown fields are `400`; 16 KiB limit); see the field table below. |
+| `GET /api/groups/{code}` | Referral-code resolution for invitation links. Returns only `{ "referralCode", "displayName" }` for an `active` group. `displayName` is `null` until an operator approves the name, so an unreviewed name is never published. Suspended, archived and unknown codes are indistinguishable `404`s; a malformed code is `400`. There is no search or listing route. |
+
+Society request fields (settled contract; values are the canonical HubSpot
+values and are sent unchanged):
+
+| Request field | HubSpot property | Rules |
+| --- | --- | --- |
+| `submissionId` | none (idempotency key) | Required client-generated UUID. |
+| `typeOfGroup` | `type_of_group` | Required; exactly one of `University society`, `Sports club`, `Fitness group`, `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural group`, `Social group`, `Other`. |
+| `groupName` | `group_name` | Required plain text, single line, 1–120. Moderated (below). |
+| `school` | `school` | Plain text. Required when `typeOfGroup` is `University society`; `400` if sent for any other type. Up to 256. |
+| `city` | `city` | Optional plain text, up to 256. |
+| `firstName`, `lastName` | `firstname`, `lastname` | Required, up to 256. |
+| `role` | `jobtitle` | Required plain text, up to 256. The client field stays `role`; only the HubSpot destination is the standard Job Title property. |
+| `email` | `email` | Required, validated. |
+| `approximateMembers` | none (not forwarded) | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. Validated and part of the idempotency digest, but **intentionally omitted from the HubSpot submission** (approved decision; the portal has no matching property). It is not otherwise persisted and cannot be recovered retrospectively. A mapping may be added if a suitable property is approved. |
+| `intendedUses` | `what_would_you_like_fun_app_for` | Optional array of distinct values from `Run events`, `Find new members`, `Promote socials`, `Venue discounts`; unknown values are `400`. Sent as one field joined with `;` and no spaces (HubSpot's multiple-checkbox format). |
+| `marketingConsent` | `marketing_consent` | Required boolean (the existing opt-in semantics): sent as `true` or `false`. |
+
+Blank optional text, an empty `intendedUses` and an absent field are all
+omitted from the HubSpot submission. The Worker also sends
+`fun_app_registration_code` (the generated referral code). The option lists
+were verified against the portal's property definitions; the free-text fields
+(`group_name`, `school`, `role`, `city`) are deliberately not restricted. If the
+portal's options change, update the constants in `src/index.ts`. School, city and
+role are not moderated; only the group name is.
+
+`POST` responses: `201` created and `200` replay, both `{ "referralCode",
+"synchronization": "complete" }`; `202` `{ "referralCode", "synchronization":
+"pending" }` when the group is stored but the CRM delivery is not confirmed;
+`400` invalid request, or `400 group_name_not_allowed` when the name hits the
+moderation reject list (nothing is stored and HubSpot is not called, so the
+form can ask for another name); `409 submission_conflict` when a `submissionId` is
+reused with different data; `429`; `503` disabled/unavailable; `500`
+unexpected or invalid configuration. A `202` is a successful registration:
+the organiser keeps the code. Error bodies are `{ "code", "requestId" }`.
+
+Persistence and lifecycle:
+
+- D1 (`GROUPS_DB`) is canonical for group identity and referral codes.
+  Migrations `0001` (organisers, groups with name moderation state, registration ledger), `0002`
+  (waitlist registrants, self-reported group associations) and `0003`
+  (referral claims, below) live in
+  `cloudflare/venue-interest-worker/migrations/`. D1 stores no personal names or email
+  addresses (only the submitted group name): organisers and registrants are keyed HMAC-SHA-256 digests of the
+  lower-cased email, made with the server-only `GROUPS_HMAC_SECRET`. The secret
+  must stay stable, because digests cannot be recomputed without the original
+  emails.
+- One organiser may own many groups. Each group has a permanent UUID and a
+  permanent unique 10-character referral code (CSPRNG, 32-symbol alphabet
+  without `0 1 I O`). Uniqueness is enforced by the database; the Worker
+  retries a collision at most 5 times and then returns `503`.
+- Referral validity (`groups.status`: `active`, `suspended`, `archived`) is
+  independent of name moderation (`name_status`: `pending`, `approved`,
+  `rejected`). New groups are `active` with a `pending` name, so invitation links
+  work immediately and waitlist attribution can use them. Only an `approved` name
+  has a `public_display_name`; a database constraint enforces that pairing.
+- D1 still stores only the submitted group name, never the other form fields;
+  the rest go to HubSpot only. A reused `submissionId` must carry identical
+  data: a keyed digest over every field (with `intendedUses` compared as a set)
+  turns any change, including adding or removing an optional field, into
+  `409 submission_conflict`.
+- `waitlist_registrants.original_referral_group_id` is written once and a
+  trigger rejects changes. `group_associations` holds additional
+  **self-reported** links; they are not verified membership and grant nothing.
+  `POST /api/registrations/here-and-now` writes them: see
+  [Here & Now referral attribution](#here--now-referral-attribution).
+
+#### Flutter group journey
+
+- `/#/groups` registers a group; `/#/societies` is the same form with
+  `University society` preselected. Required: type of group, group name, first
+  and last name, organiser role and email; the university/school is required
+  only for a University society and never sent for other types. Optional: city
+  or town, approximate membership, intended uses (multiple) and marketing
+  consent, which is always sent as `true` or `false`.
+- Values are the exact canonical enumerations in
+  `lib/domain/group_registration/group_registration_options.dart`.
+- One `submissionId` (random UUID v4, no personal data) identifies one logical
+  registration. Retrying the same draft reuses it, so a timeout cannot create a
+  second group. A new ID is issued only when the draft is edited after an
+  attempt whose outcome may have been stored (unavailable, rate limited,
+  conflict, unexpected); after a definite refusal (`400`) the same ID is kept
+  because nothing was stored. There is no automatic retry. Reloading the page
+  loses the draft and the ID: the organiser's form draft and personal details
+  are never persisted in the browser. Only the issued invitation receipt (public
+  code, synchronization state and link) is kept, in `sessionStorage`, for
+  same-tab recovery (see below).
+- Responses: `201`/`200` show the confirmed thank-you page; `202` shows a
+  distinct page, "Your invitation link is ready", that still offers the working
+  link but states that delivery of the organiser's details to the team is **not
+  confirmed** and asks the organiser to email the team (the shared footer
+  address) with the group's name. It never says the registration was received.
+  It has no retry control: the `202` cannot tell a replayable row from a
+  permanently `rejected` or `uncertain` one, a replay of those makes no
+  provider call, and a reload discards the draft and `submissionId` a replay
+  would need;
+  `400 group_name_not_allowed` is reported on the name field; other `400` is a
+  generic rejection; `409`, `429` and `500`/`503` have their own messages.
+- The primary action sits beside a secondary "Book a call" action (the
+  existing Venue booking URL, shared Venue footer component). The group form
+  renders the secondary action white; the Venue form keeps its orange fill.
+- Optional approximate membership can be cleared again (choose the leading
+  placeholder entry).
+- The thank-you heading is "Thank you, you're on the list!" (pending:
+  "Your invitation link is ready"). The invitation link sits beside its copy button on
+  desktop and stacks on mobile.
+- The issued invitation survives a reload of the same tab: the public referral
+  code, its synchronization state and the link are kept in `sessionStorage`
+  (`funapp.groupRegistration.issuedInvitation.v1`, validated on read, no name,
+  email or other personal data). "Register another group" forgets it and starts
+  a fresh form; closing the tab loses it.
+- The thank-you page shows
+  `<public origin>/#/here-and-now?group=<referralCode>` with a copy button and
+  live-region feedback. The origin comes from the environment's
+  `RegistrationWorkerConfig.publicOrigin`: the same origin in hosted builds,
+  `https://staging.funapp.world` in staging, and in local development
+  `FUN_APP_PUBLIC_APP_ORIGIN` (default `http://localhost:7357`).
+- Locally: run the Worker (`npm run dev`, apply the local D1 migrations once)
+  and Flutter with `FUN_APP_REGISTRATION_TRANSPORT=local_worker`. The default
+  development graph keeps group registration deferred (fail closed).
+
+#### Here & Now referral attribution
+
+- A member link `/#/here-and-now?group=<code>` is resolved with
+  `GET /api/groups/{code}`. A valid active group is attached even while its
+  name is pending (shown as a generic invitation; an unapproved name is never
+  sent to the browser). The member can remove it. Invalid or unknown codes and
+  transient lookup failures never block ordinary registration; a transient
+  failure is reported as "not linked", never as invalid or attributed. Submit
+  waits while a lookup is in flight. There is no search, catalogue or manual
+  code entry.
+- Only a still-selected code is sent as the optional `referralCode` field of
+  `POST /api/registrations/here-and-now` (exact schema; no group name or id is
+  accepted, and Founding Friend rejects the field). An ordinary registration
+  (no code, groups not enabled, or a code that is unknown or no longer
+  `active`) behaves exactly as before.
+- **Referral claim lifecycle** (migration `0003`, table
+  `waitlist_referral_claims`, keyed by the email digest and group id; no
+  plaintext email):
+  1. Before HubSpot is called, the Worker records a `pending` claim. If that
+     cannot be stored it returns `503` and submits **nothing**, so a referred
+     registration is never accepted upstream without a durable record. Other
+     registrations are unaffected by D1 trouble.
+  2. HubSpot `200`: one batch writes the registrant (original referral is
+     immutable), the self-reported association and marks the claim `applied`
+     (`outcome = accepted`). It is `applied` only if the association really
+     exists; a group suspended meanwhile leaves the claim `pending`.
+  3. HubSpot `400`/`429` (definitely not processed): a claim with no earlier
+     uncertainty is `abandoned` (`outcome = rejected`). Timeouts, network
+     errors, `5xx` and unknown statuses leave it `pending` with
+     `outcome = uncertain`. **A refusal never abandons a claim that was ever
+     uncertain**: an earlier attempt may have created the contact, so the claim
+     stays `pending` and `uncertain` in the operator queue until it is applied
+     or an operator closes it.
+  4. A D1 failure after HubSpot accepted leaves the claim `pending` with
+     `outcome = unknown`. The registration response is unchanged (`204`).
+  5. A retry by the member (same email and code) is idempotent and counts
+     `attempts`. It reopens a definitely `abandoned` claim with a clean
+     `unknown` outcome, but turns a still-`pending` claim `uncertain` (the
+     earlier attempt never reached a definite outcome, including a crash or a D1
+     failure after HubSpot accepted), then applies it on success. Concurrent
+     requests collapse into one registrant and one association; while another
+     attempt may be in flight a refusal cannot abandon the claim.
+- The `204` carries an `x-referral-attribution` header on referred, confirmed
+  registrations: `applied` or `pending` (never `applied` unless it is true).
+  The Flutter UI does not show attribution state.
+- Observability: personal-data-free `console.error` lines (Workers Logs)
+  `here_and_now_referral_claim_unavailable`, `..._d1_write_failed`,
+  `..._pending_after_accept` and `..._provider_outcome_uncertain`, plus the
+  unresolved queue below.
+- **Reconciliation** (operator; use `--env staging` for staging). Unresolved
+  claims, oldest first:
+
+  ```sql
+  SELECT c.email_hmac, g.referral_code, c.outcome, c.attempts, c.created_at
+    FROM waitlist_referral_claims c JOIN groups g ON g.id = c.group_id
+    WHERE c.state = 'pending' ORDER BY c.created_at;
+  ```
+
+  `outcome = uncertain` or `unknown` means HubSpot may hold the contact; a claim
+  that was ever uncertain stays here even after a later provider refusal. To
+  find a member's digest compute it locally with the Worker secret (never
+  commit it): `GROUPS_HMAC_SECRET=... node -e "console.log(require('crypto').createHmac('sha256',process.env.GROUPS_HMAC_SECRET).update('email-v1\\n'+process.argv[1].trim().toLowerCase()).digest('hex'))" member@example.com`.
+  If the contact exists in HubSpot, apply the claim (replace the three `?`
+  with the digest, the referral code and a new UUID for `:id`); otherwise
+  close it:
+
+  ```sql
+  INSERT INTO waitlist_registrants (id, email_hmac, original_referral_group_id, created_at)
+    SELECT :id, :digest, id, unixepoch() * 1000 FROM groups
+    WHERE referral_code = :code AND status = 'active' ON CONFLICT (email_hmac) DO NOTHING;
+  INSERT OR IGNORE INTO group_associations (registrant_id, group_id, created_at)
+    SELECT w.id, g.id, unixepoch() * 1000 FROM waitlist_registrants w, groups g
+    WHERE w.email_hmac = :digest AND g.referral_code = :code AND g.status = 'active';
+  UPDATE waitlist_referral_claims SET state = 'applied', outcome = 'accepted',
+    applied_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE email_hmac = :digest AND group_id = (SELECT id FROM groups WHERE referral_code = :code)
+    AND state <> 'applied';
+  -- or close it without attribution
+  UPDATE waitlist_referral_claims SET state = 'abandoned', updated_at = unixepoch() * 1000
+    WHERE email_hmac = :digest AND group_id = (SELECT id FROM groups WHERE referral_code = :code);
+  ```
+- Self-reported links are not verified membership and grant nothing. HubSpot
+  receives no referral attribution. Existing Here & Now submissions are not
+  idempotent upstream: a member retrying after an ambiguous failure may submit
+  to HubSpot twice (HubSpot de-duplicates contacts by email), but D1 is never
+  duplicated. Migration `0003` must be applied to the target D1 database
+  **before** groups are enabled there; until then referred registrations fail
+  closed with `503` and ordinary ones are unaffected.
+
+HubSpot synchronization is **at-most-once per attempt, never exactly-once**.
+D1 is written first (organiser, group and ledger row in one batch). A
+single-winner `UPDATE` then marks the attempt `submitting` *before* the CRM call,
+and the outcome is recorded afterwards.
+
+| `sync_state` | Meaning | Replay with the same `submissionId` |
+| --- | --- | --- |
+| `pending` | Stored, never attempted (for example the claim failed). | Attempts delivery. |
+| `submitting` | Attempt claimed, outcome unknown (crash, or outcome write failed after HubSpot success). | No call; `202`. |
+| `synced` | HubSpot returned 200. | No call; `200`. |
+| `failed` | HubSpot definitely did not process it (401, 403, 404, 429). | Retries delivery. |
+| `rejected` | HubSpot returned 400. | No call; operator action. |
+| `uncertain` | Timeout, network error, 5xx or unrecognised status. | No call; operator reconciliation. |
+
+D1 failure before the group is stored returns `503` without a HubSpot call.
+
+##### Non-synced group registrations: observe, recover, and limits
+
+A `202` means the group and its invitation link exist in D1 but delivery of the
+organiser's details to HubSpot is **not confirmed**. It covers every non-synced
+outcome, so the response cannot say which one occurred.
+
+- **Observability.** Each real provider attempt that does not sync emits one
+  JSON line to Workers Logs (`console.error`): `group_sync_rejected` (HubSpot
+  `400`), `group_sync_failed` (`401`, `403`, `404`, `429`),
+  `group_sync_uncertain` (timeout, network error, `5xx`, other),
+  `group_sync_claim_failed` (the attempt could not be claimed; HubSpot was not
+  called), `group_sync_outcome_not_recorded` (HubSpot answered but D1 could not
+  record it; the row stays `submitting`), plus `group_storage_failed` and
+  `group_registration_unexpected`. Fields are only `event`, `requestId`, the
+  random `submissionId` (which locates the ledger row), `outcome` and a coarse
+  `providerDetail` (`status_<code>`, `timeout`, `network_error`). Names,
+  emails, codes, form values, provider bodies and secrets are never logged.
+  Replays that find an existing non-synced row make no call and log nothing, so
+  one failure is one event; a retryable row (`failed`) logs each further failed
+  attempt. A misconfigured form therefore shows as a stream of
+  `group_sync_rejected` or `group_sync_failed` events: alert on them.
+- **What the organiser sees.** "Your invitation link is ready": the link works,
+  delivery is not confirmed, and the organiser is asked to email the team with
+  the group's name. There is no retry button and nothing replays
+  automatically.
+- **What can be replayed.**
+
+  | `sync_state` | Meaning | Replay with the same `submissionId` and identical payload |
+  | --- | --- | --- |
+  | `pending` | Stored, never attempted (for example the claim failed). | Attempts delivery. |
+  | `submitting` | Attempt claimed, outcome unknown (crash, or outcome write failed after HubSpot success). | No call; `202`. |
+  | `synced` | HubSpot returned 200. | No call; `200`. |
+  | `failed` | HubSpot definitely did not process it (401, 403, 404, 429). | Retries delivery. |
+  | `rejected` | HubSpot returned 400 (usually form or field configuration). | No call; operator action. |
+  | `uncertain` | Timeout, network error, 5xx or unrecognised status. | No call; operator reconciliation. |
+
+  Only `pending` and `failed` can be replayed, and only by a client that still
+  holds the original `submissionId` and draft. The shipped UI cannot: the
+  payload exists only in the organiser's tab, a reload discards it, and no
+  control replays it. **Setting a row to `failed` therefore does not cause the
+  organiser's details to be delivered.**
+- **Operator procedure.** Unresolved rows, oldest first (use `--env staging`
+  for staging):
+
+  ```sql
+  SELECT r.submission_id, g.referral_code, g.submitted_name, r.sync_state,
+         r.sync_attempts, r.last_attempt_at, r.created_at
+    FROM group_registrations r JOIN groups g ON g.id = r.group_id
+    WHERE r.sync_state <> 'synced' ORDER BY r.created_at;
+  ```
+
+  `submitting` rows older than a few minutes are stuck attempts (treat as
+  uncertain). For `rejected`, first fix the cause (the Society form's field
+  membership, required fields or GUID) and keep the form fixed before enabling
+  more traffic. To correlate a row with HubSpot, search Contacts for
+  `fun_app_registration_code` equal to the row's code, or for `group_name`
+  equal to `submitted_name`, then follow the history rule below. D1 holds no
+  organiser email, so the organiser's message is the source of the details.
+  When the details never reached HubSpot, create or update the Contact by hand
+  from the organiser's email, set `fun_app_registration_code` to the row's code,
+  then close the row:
+
+  ```sql
+  UPDATE group_registrations SET sync_state = 'synced',
+    synced_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE submission_id = ? AND sync_state <> 'synced';
+  ```
+
+- **Multiple groups and HubSpot Contacts.** One organiser may register several
+  groups, and `group_name`, `type_of_group`, `school`, `city`, `jobtitle` and
+  `fun_app_registration_code` are single-valued Contact properties. A later
+  submission replaces the Contact's current values, so a Contact's current
+  `fun_app_registration_code` is **not a list of its groups**, and the Contact
+  may describe only the latest submission. Never decide that an older group
+  is missing from HubSpot only because its code differs from the Contact's
+  current value. Check the Contact's property history for
+  `fun_app_registration_code` (HubSpot records each value with a timestamp and
+  source; the Claude HubSpot connector's property-history tool was confirmed
+  to return this for a single record, and the same history is in HubSpot's
+  property-history view) and the form-submission entries in its activity
+  timeline (not verified through the connector). D1 is the canonical record of
+  every group and referral code. Multiple groups per organiser in the CRM
+  (custom objects or associations) is not implemented and would need a
+  product decision.
+- **Retained and lost.** D1 retains the submitted group name, name screening
+  and review state, the referral code, a keyed digest of the organiser email,
+  and ledger state (`sync_state`, attempt count and timestamps). It does not
+  retain the organiser's name, email address, role, city, school, group type,
+  approximate members, intended uses or consent. After the organiser closes the
+  tab, those details exist only in HubSpot (if delivered) or in the organiser's
+  own email to the team: a non-delivered registration cannot be rebuilt from D1.
+- **Activation gate.** Before `SOCIETY_SUBMISSIONS_ENABLED` is enabled for the
+  public, an explicitly authorized operator must complete one successful
+  end-to-end Society registration with a designated test contact through the
+  real production Worker and form. It must return `201` with
+  `synchronization: complete`, leave the D1 row `synced`, and show every
+  forwarded property correctly on the Contact. This submission has not been
+  performed, and the workflow does not enforce it mechanically.
+
+Group-name moderation (`src/groups/moderation.ts`):
+
+- Every new registration is screened server-side on a folded copy (compatibility
+  forms, accents, `ß`, case and invisible characters removed; leetspeak,
+  look-alike characters, repeated letters, `f-u-c-k` and `f u c k` handled). The
+  submitted text is stored unchanged. Replays of an accepted `submissionId` are
+  not re-screened.
+- Verdicts: **reject** (slurs and strong profanity, English plus a small
+  hand-picked fr/es/de/it/pt/nl set) returns `400 group_name_not_allowed` and
+  stores nothing; **review** (milder or context-dependent words such as `sex`
+  or `rape` in welfare societies, URLs/emails/phone numbers, names without
+  letters) is stored with `name_screening = 'review'`; everything else is
+  `clear`. Neither `review` nor `clear` publishes a name: public exposure always
+  needs operator approval.
+- Dependencies: `obscenity` 0.4.6 (MIT, no transitive dependencies; adds about
+  100 KiB to the Worker bundle) provides matching and the English dataset (from
+  `cuss`, MIT). The multilingual terms are a hand-picked subset, each present in
+  the LDNOOBW lists (© 2012–2020 Shutterstock, Inc., CC BY 4.0,
+  <https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words>);
+  selection, accent folding and the reject/review split are our changes. No
+  list was copied wholesale.
+- Limitations: lexical only. It misses unlisted languages and scripts, coded or
+  contextual abuse, and deliberate misspellings beyond the handled forms, and a
+  few legitimate names may land in review. Review is the safety net; tune the
+  lists in `moderation.ts` with tests.
+- Operators review through the Cloudflare D1 console or `wrangler d1 execute`
+  (use `--env staging` for staging). Replace each `?` with a quoted value.
+  Each statement is guarded on
+  `name_status = 'pending'` so a repeat cannot overwrite an earlier decision:
+
+  ```sql
+  -- Queue: flagged first, oldest first
+  SELECT referral_code, submitted_name, name_screening, created_at FROM groups
+    WHERE name_status = 'pending' ORDER BY name_screening DESC, created_at;
+  -- Approve (display name may normalise capitalisation)
+  UPDATE groups SET name_status = 'approved', public_display_name = ?,
+    name_reviewed_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE referral_code = ? AND name_status = 'pending';
+  -- Reject (the code keeps working; the name stays unpublished)
+  UPDATE groups SET name_status = 'rejected',
+    name_reviewed_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE referral_code = ? AND name_status = 'pending';
+  -- Withdraw an approved name
+  UPDATE groups SET name_status = 'rejected', public_display_name = NULL,
+    name_reviewed_at = unixepoch() * 1000, updated_at = unixepoch() * 1000
+    WHERE referral_code = ? AND name_status = 'approved';
+  -- Disable a code entirely (suspended or archived)
+  UPDATE groups SET status = 'suspended', updated_at = unixepoch() * 1000
+    WHERE referral_code = ?;
+  ```
+
+- Future boundary: Azure AI Content Safety (or similar) is not integrated. If
+  added, it replaces or supplements only `moderateGroupName`, behind the same
+  `clear`/`review`/`reject` verdicts, run server-side before D1 is written; its
+  failure must degrade to `review`, never to publication.
+
+Activation and configuration:
+
+- `SOCIETY_SUBMISSIONS_ENABLED` (production) must be exactly `true` to serve
+  both routes; otherwise they return `503`. Loopback and staging use the shared
+  mock enablement. `HUBSPOT_SOCIETY_FORM_GUID` must be valid and distinct from
+  the other three forms; `GROUPS_HMAC_SECRET` needs at least 32 characters.
+  Missing or invalid configuration fails closed with `500`.
+- Both routes share `REGISTRATION_RATE_LIMITER` with one bucket per route and
+  connecting IP (a per-code key would not slow code enumeration). Shared
+  campus NATs could throttle legitimate lookups; add a dedicated lookup limiter
+  if that is observed.
+- Hosted staging serves both routes from the **staging** D1 database with a
+  deterministic mock HubSpot adapter that performs no I/O. Local loopback runs
+  use the six mock scenarios and a local D1 database.
+
+| Environment | D1 database | Database ID | Binding |
+| --- | --- | --- | --- |
+| Staging (`funapp-registration-forms-staging`) | `funapp-groups-staging` | `b1921b68-20c9-4633-8765-c6469e6d6326` | `GROUPS_DB` |
+| Production (`funapp-registration-forms`) | `funapp-groups-production` | `9a77ad14-66e1-404d-bae9-d37361cb9b19` | `GROUPS_DB` |
+
+Wrangler environments do not inherit D1 bindings, so each is declared in
+`wrangler.jsonc`. Production preflight pins the production ID; the staging
+generated configuration pins the staging ID, declares it explicitly (never via
+`keep_bindings`) and rejects the production ID. Neither pipeline runs
+migrations. Apply pending migrations manually **before** deploying code that
+needs them and before enabling the flag. On 2026-12-07, Cloudflare reported
+the staging database in Western Europe (`WEUR`, no jurisdiction restriction)
+in account `c50680194e3202b0ea168b83852020bd`. Migrations `0001` through
+`0003` were applied and the staging schema was verified. For future staging
+migrations, verify account and database ownership, inspect `d1_migrations`,
+and capture a pre-migration D1 Time Travel bookmark. Remote Wrangler commands
+act on whichever account your credentials and `CLOUDFLARE_ACCOUNT_ID` select, so
+confirm the intended account first. Authenticate as yourself (for example
+`npx wrangler login`, or a token kept outside the repository); never commit
+credentials or account-specific shell configuration. Always pass `--env staging`
+for staging: without it, the command resolves the production binding.
+
+```bash
+cd cloudflare/venue-interest-worker
+npx wrangler d1 migrations apply GROUPS_DB --local              # local development
+
+# Staging, remote. Select the staging account, then confirm it before any write.
+export CLOUDFLARE_ACCOUNT_ID=c50680194e3202b0ea168b83852020bd
+npx wrangler whoami                                             # the account above is listed
+npx wrangler d1 info funapp-groups-staging                      # uuid is b1921b68-20c9-4633-8765-c6469e6d6326
+npx wrangler d1 time-travel info GROUPS_DB --env staging
+npx wrangler d1 migrations list GROUPS_DB --remote --env staging
+npx wrangler d1 migrations apply GROUPS_DB --remote --env staging
+
+# Production, remote (separate release gate; verify its account the same way).
+npx wrangler d1 migrations apply GROUPS_DB --remote --env=""
+```
+
+Stop if the account or the database UUID differs from the table above.
+
+D1 migrations are forward-only. For a staging code rollback, revert through a
+PR to `dev` and keep the schema and data, including `waitlist_referral_claims`.
+If the database itself needs recovery, review the effects on writes since the
+verified bookmark before authorizing a
+[D1 Time Travel restore](https://developers.cloudflare.com/d1/reference/time-travel/).
+For a production code rollback, set `SOCIETY_SUBMISSIONS_ENABLED` to `false`
+and run the coordinated release (the routes then return `503` and the data is
+untouched), then revert code through a PR.
+
+Manual and external requirements that this repository cannot satisfy:
+
+- HubSpot Contact properties `fun_app_registration_code` and
+  `fun_app_here_and_now_referral_group_code` exist (verified read-only
+  2026-12-06, replacing the earlier `funapp_*` names). Form membership is **not
+  verified**: the connected tooling cannot read HubSpot Forms. Confirm that the
+  Venue form includes `firstname`, `lastname`, `mobilephone` and `role`; and that
+  the society form includes every forwarded field in the table above (with
+  `jobtitle` and `fun_app_registration_code`; not `approximateMembers`), its
+  consent configuration and its GUID. Only `fun_app_registration_code` is
+  used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
+  must not be populated until a mirroring contract is approved (see
+  SPECIFICATIONS.md). No live HubSpot submission has been exercised.
+- Add the production dashboard route `funapp.world/api/groups/*` to the
+  production registration Worker before activation. The existing
+  `/api/registrations/*` routes cover `society`. The staging Groups route is
+  configured on the staging registration Worker under hostname-wide Access.
+- Ensure the Workers deploy tokens may bind D1 databases.
+- The GitHub `staging` environment has `STAGING_GROUPS_HMAC_SECRET`. Add the
+  production secret `GROUPS_HMAC_SECRET` and production variables
+  `SOCIETY_SUBMISSIONS_ENABLED` (`false`) and `HUBSPOT_SOCIETY_FORM_GUID`.
+  `SOCIETY_SUBMISSIONS_ENABLED` is required on every production release, like
+  the other flags; add it before the first release containing this change.
 
 ### Founding Friend payment Worker
 
@@ -1252,6 +1785,8 @@ limit dispatch rights to authorized operators.
 | Variable `HUBSPOT_FORM_GUID` | Optional legacy GitHub value during migration. If present it must match the canonical value. Retain the deployed legacy binding. |
 | Variables `HUBSPOT_HERE_AND_NOW_FORM_GUID`, `HUBSPOT_FOUNDING_FRIEND_FORM_GUID` | Approved form GUID required and installed when its corresponding registration is enabled. Founding Friend uses a distinct form. |
 | Variables `HERE_AND_NOW_SUBMISSIONS_ENABLED`, `FOUNDING_FRIEND_SUBMISSIONS_ENABLED`, `PAYMENT_CREATION_ENABLED` | Each is required and must be exactly `true` or `false`. Automatic releases apply these values. Manual dispatch requires the matching authorization for each `true` flag. |
+| Variables `SOCIETY_SUBMISSIONS_ENABLED`, `HUBSPOT_SOCIETY_FORM_GUID` | The flag is required and exactly `true` or `false` (keep `false` until the migrations, HubSpot form and routes exist); manual dispatch needs `authorize_society_submissions` when `true`. The form GUID is required when enabled and must differ from the other three forms. |
+| Secret `GROUPS_HMAC_SECRET` | Required only when society registration is enabled; uploaded with the version. Independent, at least 32 characters, no CR/LF, and **never rotated** once groups exist. |
 | Variables `STRIPE_PRICE_ID`, `STRIPE_EXPECTED_LIVEMODE`, `STRIPE_AUTOMATIC_TAX_ENABLED`, `PUBLIC_APP_ORIGIN` | Active live one-time tax-inclusive £249 GBP Price ID, exactly `true`, exactly `false`, and exactly `https://funapp.world`, respectively. |
 | Secret `STRIPE_SECRET_KEY` | Restricted live Stripe key with the permissions described above. |
 | Secret `PURCHASE_REFERENCE_SECRET` | Independent production-only secret. Use at least 32 high-entropy characters, without surrounding whitespace, CR/LF, or NUL. Keep stable to preserve purchase recovery. |

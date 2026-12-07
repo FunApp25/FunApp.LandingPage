@@ -339,7 +339,7 @@ the 599px/600px boundary.
 
 The current landing-page order is Header, Hero, Problem Statement, Research
 Statistics, Different Way to Connect, Membership, Limited-time Founding Friend
-offer, Founding Friend explanation, Founding Friends, Venue, Welcome Statement,
+offer, Founding Friend explanation, Founding Friends, Venue, Groups, Welcome Statement,
 FAQ, and Footer. The Header remains fixed outside the primary scrolling
 content. Membership presents static Free, Here & Now, and Founding Friend
 pricing cards. Those cards and the Founding Friend descriptions are approved
@@ -373,8 +373,16 @@ single-row header no longer fits. Internal navigation controls provide at least
 a 44px effective target and an explicit keyboard-focus outline; hover and focus
 treatments cover the complete padded control surface. The active header mapping
 is Our Belief to Hero, Membership to Membership, Founding Friends to Founding
-Friends, and For Venues to Venue. Anchor positions derive from the rendered
-sections. Navigation duration scales with the current viewport-normalized
+Friends, and For Venues to Venue. A fifth `FOR GROUPS` header and mobile-menu
+entry follows For Venues and navigates to the `/#/groups` route rather than a
+landing anchor (on the group form it scrolls to the top). It is not yet in the
+footer. Its non-English labels are unreviewed translations. The one-line
+Figma-spacing desktop header is used only when the measured localized labels
+fit; otherwise the established compact composition applies. Anchor positions derive from the rendered
+sections. The "I Run a Club, Group or Society" section shares the Venue
+section's introduction and promotional-card composition (`LandingPromotionSection`);
+its plum card reuses the venue photograph until dedicated artwork is supplied, and it
+is not a navigation anchor. Navigation duration scales with the current viewport-normalized
 distance and uses `easeInOutCubic`; a higher bounded duration gives long jumps
 enough time to accelerate, travel, and decelerate while nearby targets remain
 responsive.
@@ -391,7 +399,8 @@ Friend registration proceeds to Checkout preparation, while a return redirect
 is verified through `/founding-friend/payment` and cancellation renders
 `/founding-friend/payment/cancelled`. Reloading either payment route never
 creates another Checkout Session. The venue CTA
-navigates to the dedicated `/venues` page. A fresh
+navigates to the dedicated `/venues` page, and the Groups CTA ("Register Your
+Group") to `/#/groups`. A fresh
 `VenueLeadFormBloc` owns each Venue route lifecycle and submits through the
 established environment-selected venue repository/data-source graph. Shared
 header and footer navigation returns to `/` with a render-derived landing
@@ -449,6 +458,9 @@ localization, and Hero remains static. Connection uses leading-aligned copy,
 `BoxFit.cover` image crop. The approved Connection copy remains shared across
 responsive layouts and preserves its two-paragraph structure. At 600px and
 above, Hero and Connection use their established wider compositions.
+The approved Hero ending is "…in thousands of venues, clubs, groups and societies
+around the country" and the Connection sentence names "venues, clubs, groups and
+societies".
 
 Below a 600px outer viewport width, Footer uses the approved centered 16px/80px
 mobile composition: the four anchor controls wrap beneath the logo and a divider
@@ -492,7 +504,8 @@ The cancellation FAQ asks for 48 hours' notice for the ongoing Here & Now
 subscription; the existing Founding Friend
 14-day purchase refund statement remains unchanged.
 
-The approved FAQ contains 13 independently expandable items. Expansion state
+The approved FAQ contains 15 independently expandable items; the two group
+questions (eligibility, then cost) follow "Is Fun App free?". Expansion state
 is local to the presentation widget, the first item starts expanded, and the
 remaining items start collapsed. Expanding one item does not collapse another.
 FAQ expansion grows naturally within the existing scrolling page. The complete
@@ -513,8 +526,9 @@ trailing-side-to-final fade reveal while the Membership introduction remains
 static. The complete Founding Friends promotional card receives one subtle
 trailing-side-to-final reveal, and the complete Venue promotional card receives
 one subtle leading-side-to-final reveal while its introduction remains static.
-These four surfaces are the complete scroll-entry animation set. Each runs once
-per mounted landing page, and reduced motion renders all four surfaces
+The Groups promotional card receives the same reveal from the trailing side.
+These five surfaces are the complete scroll-entry animation set. Each runs once
+per mounted landing page, and reduced motion renders all five surfaces
 immediately in their final state. All other landing sections remain static.
 Safe Guard, Footprint, reporting, subscription, and moderation statements in
 FAQ copy describe future product behavior only and do not establish those
@@ -786,6 +800,112 @@ capabilities as implemented.
   never contact HubSpot. Non-loopback execution rejects either local-only
   setting. Local-only CORS responses support the fixed Flutter dev origin;
   production remains same-origin and emits no CORS allowance.
+- The existing registration Worker also owns the groups and societies backend.
+  Flutter provides the `/groups` and `/societies` form, the invitation
+  thank-you page and referral-aware Here & Now (no confirmation email, account
+  or mobile-backend integration). `POST /api/registrations/society` accepts an
+  exact-schema body (`submissionId` UUID idempotency key, `typeOfGroup`,
+  `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
+  `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
+  properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
+  `lastname`, `jobtitle` (from `role`), `email`,
+  `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
+  `fun_app_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
+  `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
+  group`, `Social group` or `Other`; `school` is required only for `University
+  society` and rejected for other types; `approximateMembers` is optional, one
+  of `Under 25`, `25 to 100`, `100 to 300`, `300 plus`, remains a visible form
+  field and is validated and included in the idempotency comparison, but is
+  intentionally not sent to HubSpot (no matching property exists), not
+  otherwise persisted and not recoverable retrospectively; a mapping may be
+  added if a suitable property is approved; `intendedUses` is a set drawn from `Run events`,
+  `Find new members`, `Promote socials` and `Venue discounts`, sent as one
+  semicolon-joined value with no spaces. `group_name`, `school`, `role` and
+  `city` are plain text. Request values are
+  the canonical HubSpot option values. A reused `submissionId` with any changed
+  field is a conflict. Request validation lives in the Worker; D1 stores only
+  the group name. `GET /api/groups/{code}` resolves a code. Lookup returns only
+  the referral code and the operator-approved public display name for an
+  `active` group, with `displayName` `null` until an operator approves the
+  name; suspended, archived and unknown codes are indistinguishable `404`s.
+  Here & Now referrals use invitation links only (no name search, catalogue or
+  manual entry), and one optional, user-removable group association per invite;
+  D1 retains support for multiple associations.
+- Referral validity (`status`) is independent of name moderation (`name_status`).
+  New groups are `active` with a `pending` name, so valid invitation links work
+  before approval while unapproved names are never exposed. Registration screens
+  names server-side (`src/groups/moderation.ts`, `obscenity` MIT plus a small
+  multilingual subset selected from LDNOOBW, CC BY 4.0, attribution in the
+  source and README): high-confidence slurs and strong profanity are refused
+  with `400 group_name_not_allowed` and nothing is stored; ambiguous names are
+  stored flagged `review`; operators approve or reject through guarded SQL
+  (README). The screen is lexical only and never publishes a name. Any future
+  Azure AI integration is confined to the same `clear`/`review`/`reject`
+  boundary, runs server-side, and must fail to `review`.
+- Cloudflare D1 (`GROUPS_DB`) is the canonical store for group identity and
+  referral codes; HubSpot receives CRM and attribution data. D1 holds no personal
+  names or emails (only the submitted group name): organisers and waitlist registrants are keyed HMAC-SHA-256 digests
+  of the lower-cased email under the server-only `GROUPS_HMAC_SECRET`, which must
+  never be rotated once groups exist. One organiser may own many groups; each
+  has a permanent UUID and a permanent unique CSPRNG referral code (10 symbols,
+  database-enforced uniqueness, at most 5 collision retries). A waitlist
+  registrant's original referral attribution is immutable (trigger-enforced)
+  and distinct from additional associations, which are self-reported, not
+  verified membership, and confer no permissions. `POST
+  /api/registrations/here-and-now` accepts an optional `referralCode`
+  (canonical, validated server-side, never a client-supplied name) and, after
+  the HubSpot submission succeeds, records the original referral and a
+  self-reported association. Intent is recorded first as a durable `pending`
+  claim (`waitlist_referral_claims`, keyed digest only): if that cannot be
+  stored the request fails `503` before any provider call; HubSpot `200`
+  atomically applies it; a definite decline abandons a claim only if no earlier
+  attempt was uncertain (a retried `pending` claim becomes `uncertain`, and a
+  later refusal cannot abandon it); ambiguous outcomes and post-accept D1
+  failures leave it `pending` for operator reconciliation
+  (README), and the confirmed `204` reports `x-referral-attribution: applied`
+  or `pending`. Nothing is sent to HubSpot for it and no membership is implied.
+- The `/groups` and `/societies` pages follow Figma node `3775:28755`: approved
+  eyebrow, heading (with italic orange "Fun App") and introduction (bold
+  "ZERO"); fields ordered Type, Name, City, University (societies only), First
+  and Last name, Role, Email, Approximate members; the four intended uses in one
+  white rounded panel; a white "Book a call" and blue "Register your group"
+  action from the shared Venue footer. Known differences from Figma: its orange
+  primary button, its privacy-acknowledgement checkbox (the implementation keeps
+  the optional marketing-consent checkbox and links), field label/placeholder
+  wording, a copy icon on the copy button, the mobile button order, and the
+  extra "Register another group" and name-pending notes on the thank-you page.
+- Group registration is idempotent by `submissionId` and keyed payload digest
+  (a different payload is `409`). D1 is written first; a single-winner update
+  marks the CRM attempt `submitting` before the call, so a crash or failed
+  outcome write leaves an unknown outcome that is never resubmitted. Only
+  statuses proving non-processing (401, 403, 404, 429) become retryable
+  `failed`; timeouts, network errors, 5xx and unrecognised statuses become
+  `uncertain`, and 400 becomes `rejected`, both requiring operator
+  reconciliation. `202` means the group and link exist but CRM delivery is
+  unconfirmed; the thank-you page says so, never claims receipt, offers the
+  working link and asks the organiser to email the team, and has no retry
+  control (a `202` cannot distinguish replayable from permanently non-replayable
+  rows, and a reload discards the draft a replay needs). Each non-synced attempt
+  emits one privacy-safe structured log event (`group_sync_*`: only `requestId`,
+  the random `submissionId`, outcome and a coarse provider detail; replays emit
+  none). Exactly-once delivery across D1 and HubSpot is not claimed. Only
+  `pending` and `failed` rows can be replayed, and only by a client holding the
+  original `submissionId` and draft, which the shipped UI cannot do; D1 holds no
+  organiser details to resend, so recovery of a non-delivered registration is
+  manual (README). HubSpot Contact group properties are single-valued, so a
+  Contact's current values describe only its latest group submission; D1 is the
+  canonical record of every group, and reconciliation must use property or
+  form-submission history, never the current code alone. A successful, explicitly
+  authorized end-to-end Society submission is a production-activation
+  prerequisite and has not been performed.
+- `SOCIETY_SUBMISSIONS_ENABLED` independently gates both group routes in
+  production (default disabled; exact `true` required). It requires a valid
+  `HUBSPOT_SOCIETY_FORM_GUID` distinct from the other forms, `GROUPS_HMAC_SECRET`
+  of at least 32 characters, `GROUPS_DB` and the rate limiter, and fails closed
+  otherwise. Venue, Here & Now and Founding Friend are unaffected. Both routes
+  share `REGISTRATION_RATE_LIMITER` with one bucket per route and IP.
+  Staging serves the routes from its own D1 database with a no-I/O HubSpot
+  adapter; loopback uses the six mock scenarios.
 - Founding Friend payment uses the separate first-party Worker endpoints `POST
   /api/founding-friend-payments/checkout-sessions` and `POST
   /api/founding-friend-payments/checkout-sessions/verify`. Request bodies are
@@ -997,6 +1117,32 @@ capabilities as implemented.
   purchase to an authenticated account's verified email and granting benefits.
 - Operational verification of the deployed registration and payment routes,
   provider configuration, and controlled live Checkout verification.
+- HubSpot Contact properties `fun_app_registration_code` and
+  `fun_app_here_and_now_referral_group_code` exist (read-only check,
+  2026-12-06). Still unverified: form membership for the Venue form
+  (`firstname`, `lastname`, `mobilephone`, `role`) and the society form
+  (including `jobtitle`, `fun_app_registration_code`), required fields, and
+  consent configuration; the connected tooling cannot read Forms.
+- Mirroring the Here & Now original referral into
+  `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
+  submission overwrites contact properties and runs before D1 settles the
+  claim, so sending the submitted code could replace an earlier original with a
+  different group's code, or record a code D1 later refuses. A safe contract
+  would write only the D1-settled original after the claim is `applied`,
+  through a separate, idempotent post-registration sync with its own
+  uncertain-outcome handling. That needs a product decision.
+- Whether the group registration form should add the privacy-acknowledgement
+  checkbox shown in Figma node `3775:28755`. The implementation deliberately
+  keeps the existing optional marketing-consent checkbox with informational
+  privacy and legal links and adds no mandatory acceptance or changed consent
+  semantics; any change needs a separate product and legal decision.
+- Group-name approval ownership and service level (today an operator runs
+  guarded SQL), the moderation vocabulary's governance and language coverage,
+  whether school, city and role need moderation, whether `GET /api/groups/{code}` needs a
+  dedicated rate limiter, whether HubSpot should also receive Here & Now
+  referral attribution, an automated reconciliation job for pending referral
+  claims, retention/deletion for group and waitlist data, and an automated
+  reconciliation job for `failed`/`uncertain` registrations.
 
 Backend implementation must be driven by an actual approved contract rather than inferred from the main mobile application. Do not copy `/profiles`, Entra, OIDC, user-profile, onboarding, or other mobile-app contracts into this project without an explicit landing-page requirement.
 
@@ -1046,7 +1192,7 @@ The redesign must deliberately address, as appropriate:
 - Appropriate page/document semantics and Flutter web semantics.
 - Keyboard operation, focus visibility, reduced motion, meaningful links, and meaningful controls.
 
-The Flutter production shell establishes a static Fun App title, neutral description, canonical root URL, root indexing policy, branded icons, and manifest identity. The public routes are `/`, `/venues`, `/privacy`, `/terms`, `/founding-friend/purchase-terms`, `/user-agreement`, `/acceptable-use-policy`, `/here-and-now`, `/founding-friend`, `/founding-friend/payment`, and `/founding-friend/payment/cancelled`. Flutter Web retains their hash-based deployed form, including `https://funapp.world/#/privacy`. Refund/cookie placeholder hashes redirect to `/` while the public form and payment-return hashes support direct access, refresh, and browser history. Because each route is carried in the URL fragment, GitHub Pages serves the existing root document for direct access and refresh while `auto_route` and Router 2 own typed in-app and browser-history navigation. Unknown hash routes render the landing page. Richer social metadata, sitemap strategy, and redesigned crawlable content remain future implementation and release concerns.
+The Flutter production shell establishes a static Fun App title, a product description and basic Open Graph tags drawn from the approved landing copy (no social image or `og:url` yet), canonical root URL, root indexing policy, branded icons, and manifest identity. The public routes are `/`, `/venues`, `/privacy`, `/terms`, `/founding-friend/purchase-terms`, `/user-agreement`, `/acceptable-use-policy`, `/here-and-now`, `/groups`, `/societies`, `/founding-friend`, `/founding-friend/payment`, and `/founding-friend/payment/cancelled`. `/groups` and `/societies` are the group registration pages (University is a societies-only field). A group invitation link is the Here & Now route with the optional `group` query parameter on its hash path (`https://funapp.world/#/here-and-now?group=<code>`); the code is case-insensitive and is resolved by the Worker before it is used. Flutter Web retains their hash-based deployed form, including `https://funapp.world/#/privacy`. Refund/cookie placeholder hashes redirect to `/` while the public form and payment-return hashes support direct access, refresh, and browser history. Because each route is carried in the URL fragment, GitHub Pages serves the existing root document for direct access and refresh while `auto_route` and Router 2 own typed in-app and browser-history navigation. Unknown hash routes render the landing page. `web/index.html` also provides an HTML/CSS loading shell that `flutter-first-frame` removes, inlines Flutter's generated bootstrap with `{{flutter_bootstrap_js}}`, and `bootstrapApp` enables Flutter semantics at startup and preloads the brand fonts, header logo and landing hero artwork before the first frame. Metadata and semantics do not make Flutter-rendered content server-rendered or reliably crawlable. Richer social metadata (including a share image), sitemap strategy, and redesigned crawlable content remain future implementation and release concerns.
 
 ## 11. Tooling and verification
 
@@ -1226,7 +1372,8 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   `STAGING_PAYMENT_CREATION_ENABLED`, `STRIPE_SANDBOX_PRICE_ID`, and
   `STRIPE_SANDBOX_AUTOMATIC_TAX_ENABLED`. Required secrets are
   `CLOUDFLARE_STAGING_SITE_API_TOKEN`, `CLOUDFLARE_WORKERS_API_TOKEN`,
-  `STRIPE_SANDBOX_RESTRICTED_KEY`, and `STAGING_PURCHASE_REFERENCE_SECRET`.
+  `STRIPE_SANDBOX_RESTRICTED_KEY`, `STAGING_PURCHASE_REFERENCE_SECRET`, and
+  `STAGING_GROUPS_HMAC_SECRET`.
   The site token remains distinct from the two-API-Worker token. Existing
   least-privilege credentials need required metadata read and deployment access
   to their respective Workers, with no added DNS, route, or Access permissions.
@@ -1267,8 +1414,9 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   Cloudflare. Review version-bound variables/secrets first: an older version may
   restore pre-rotation secrets. See the README operational procedure. No
   rollback automatically changes routing or production resources.
-- Dashboard-managed staging routes remain only
-  `staging.funapp.world/api/registrations/*` to the staging registration Worker
+- Dashboard-managed staging routes send
+  `staging.funapp.world/api/registrations/*` and
+  `staging.funapp.world/api/groups/*` to the staging registration Worker,
   and `staging.funapp.world/api/founding-friend-payments/*` to the staging
   payment Worker. The existing site Worker Custom Domain, Cloudflare-created DNS record
   and certificate, those routes, and hostname-based Access remain externally
@@ -1278,6 +1426,25 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   alone does not cover the separate API Workers. No staging route belongs on
   `funapp.world`, and the existing
   `funapp.world/api/venue-interest*` route is unchanged.
+- D1 databases are separate per environment and declared explicitly (Wrangler
+  environments do not inherit them): staging `funapp-groups-staging`
+  (`b1921b68-20c9-4633-8765-c6469e6d6326`), production `funapp-groups-production`
+  (`9a77ad14-66e1-404d-bae9-d37361cb9b19`), both bound as `GROUPS_DB`. Production
+  preflight pins the production binding and fails on any other database. The
+  staging generated configuration pins the staging binding, declares it
+  explicitly instead of through `keep_bindings`, and rejects the production ID.
+  Version-controlled forward-only migrations in
+  `cloudflare/venue-interest-worker/migrations/` are applied manually; no
+  pipeline runs remote migrations. Staging uses the CI deployment account
+  `c50680194e3202b0ea168b83852020bd`, with primary region `WEUR` and no
+  jurisdiction restriction. Staging migrations `0001` through `0003` were
+  applied and verified on 2026-12-07. The production release uploads
+  `GROUPS_HMAC_SECRET` with the version only when
+  `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
+  `SOCIETY_SUBMISSIONS_ENABLED` to be exactly `true` or `false` like the other
+  flags. Staging maps `STAGING_GROUPS_HMAC_SECRET` to the registration Worker's
+  `GROUPS_HMAC_SECRET` on deployment. The production `/api/groups/*` path
+  requires its own dashboard-managed route before activation.
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared

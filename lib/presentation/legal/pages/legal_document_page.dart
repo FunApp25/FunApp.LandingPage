@@ -164,6 +164,8 @@ final class _LegalDocumentPageState extends State<LegalDocumentPage>
                   ),
                   onVenuesSelected: () =>
                       openLandingSection(LandingSectionTarget.venues),
+                  onGroupsSelected: () =>
+                      unawaited(context.router.push(GroupsRoute())),
                   onContactSelected: () => openUserSignUpExperience(
                     context,
                     UserSignUpExperience.hereAndNow,

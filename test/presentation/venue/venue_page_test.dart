@@ -34,6 +34,24 @@ import 'package:fun_app_landing_page/presentation/venue/widgets/venue_page_intro
 import '../landing/landing_test_helpers.dart';
 
 void main() {
+  testWidgets('Venue page title is its level-one heading', (tester) async {
+    final semantics = tester.ensureSemantics();
+    setTestSurface(tester, const Size(390, 1000));
+    await _pumpDirectVenuePage(
+      tester,
+      repository: _ControlledVenueLeadRepository(),
+    );
+
+    expect(
+      tester
+          .getSemantics(find.byKey(const Key('venuePageHeading')))
+          .getSemanticsData()
+          .headingLevel,
+      1,
+    );
+    semantics.dispose();
+  });
+
   for (final language in ['en', 'es', 'cy', 'be']) {
     testWidgets('Venue boundary feedback is localized in $language', (
       tester,

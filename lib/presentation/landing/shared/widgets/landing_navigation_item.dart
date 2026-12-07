@@ -12,6 +12,9 @@ final class LandingNavigationItem extends StatefulWidget {
     super.key,
   });
 
+  /// Horizontal inset between the focusable surface and the label.
+  static const horizontalPadding = 12.0;
+
   /// Localized visible and semantic label.
   final String label;
 
@@ -24,7 +27,6 @@ final class LandingNavigationItem extends StatefulWidget {
 
 final class _LandingNavigationItemState extends State<LandingNavigationItem> {
   static const _minimumTargetHeight = 44.0;
-  static const _horizontalPadding = 12.0;
   static const _radius = BorderRadius.all(Radius.circular(10));
 
   bool _isFocused = false;
@@ -86,7 +88,7 @@ final class _LandingNavigationItemState extends State<LandingNavigationItem> {
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: _horizontalPadding,
+                    horizontal: LandingNavigationItem.horizontalPadding,
                   ),
                   child: Center(
                     widthFactor: 1,

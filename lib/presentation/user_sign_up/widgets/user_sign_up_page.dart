@@ -73,6 +73,8 @@ final class UserSignUpPage extends StatelessWidget {
                 context,
                 LandingSectionTarget.venues,
               ),
+              onGroupsSelected: () =>
+                  unawaited(context.router.push(GroupsRoute())),
               onContactSelected: () => openUserSignUpExperience(
                 context,
                 UserSignUpExperience.hereAndNow,
@@ -256,6 +258,7 @@ final class _UserSignUpIntroduction extends StatelessWidget {
             Semantics(
               key: Key('userSignUpIntroduction-${experience.name}'),
               header: true,
+              headingLevel: 1,
               label: heading,
               excludeSemantics: true,
               child: Text.rich(

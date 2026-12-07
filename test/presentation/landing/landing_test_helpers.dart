@@ -76,9 +76,13 @@ void expectSvgAsset(
 void expectHeaderSemantics(
   WidgetTester tester,
   Key key,
-  String expectedLabel,
-) {
+  String expectedLabel, {
+  int? headingLevel,
+}) {
   final data = tester.getSemantics(find.byKey(key)).getSemanticsData();
   expect(data.label, expectedLabel);
   expect(data.flagsCollection.isHeader, isTrue);
+  if (headingLevel != null) {
+    expect(data.headingLevel, headingLevel);
+  }
 }

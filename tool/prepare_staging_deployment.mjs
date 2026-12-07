@@ -8,6 +8,22 @@ export const targets = {
   'founding-friend-payment-worker': 'funapp-founding-friend-payment-staging',
 };
 
+// Pinned like the Worker names: staging must never bind the production database.
+const stagingGroupsDatabase = {
+  binding: 'GROUPS_DB',
+  database_name: 'funapp-groups-staging',
+  database_id: 'b1921b68-20c9-4633-8765-c6469e6d6326',
+};
+
+export function groupsConfiguration(env) {
+  const secret = env.STAGING_GROUPS_HMAC_SECRET;
+  if (!secret?.trim()) throw new Error('Missing staging configuration: STAGING_GROUPS_HMAC_SECRET');
+  if (secret.length < 32 || /[\r\n]/.test(secret)) {
+    throw new Error('STAGING_GROUPS_HMAC_SECRET must contain at least 32 characters and no CR/LF');
+  }
+  return { GROUPS_HMAC_SECRET: secret };
+}
+
 export function paymentConfiguration(env) {
   for (const name of [
     'CLOUDFLARE_ACCOUNT_ID',
@@ -74,6 +90,14 @@ export function deploymentConfig(project, source, bindings, paymentVars) {
         bindings.some((b) => b.name === name && b.type === 'secret_text'))) {
     throw new Error('Missing encrypted staging payment bindings');
   }
+  if (project === 'venue-interest-worker') {
+    const [database] = selected.d1_databases ?? [];
+    if (selected.d1_databases?.length !== 1 ||
+        Object.entries(stagingGroupsDatabase).some(([key, value]) => database[key] !== value) ||
+        source.d1_databases?.some((other) => other.database_id === database.database_id)) {
+      throw new Error('Invalid staging groups database binding');
+    }
+  }
   const directory = resolve('cloudflare', project);
   return {
     name: selected.name,
@@ -84,6 +108,8 @@ export function deploymentConfig(project, source, bindings, paymentVars) {
     ...(selected.assets && {
       assets: { ...selected.assets, directory: resolve(directory, selected.assets.directory) },
     }),
+    // Declared explicitly rather than kept, so the staging database is always the one bound.
+    ...(project === 'venue-interest-worker' && { d1_databases: [{ ...stagingGroupsDatabase }] }),
     vars: project === 'founding-friend-payment-worker' ? paymentVars : {},
     // keep_vars alone does not retain dashboard rate limiters or other resource bindings.
     unsafe: {
@@ -91,7 +117,7 @@ export function deploymentConfig(project, source, bindings, paymentVars) {
         keep_bindings: [...new Set([
           'plain_text', 'json', 'secret_text', 'secret_key',
           ...bindings.map((binding) => binding.type),
-        ])],
+        ])].filter((type) => type !== 'd1' || project !== 'venue-interest-worker'),
       },
     },
   };
@@ -99,6 +125,7 @@ export function deploymentConfig(project, source, bindings, paymentVars) {
 
 export async function prepareDeployment(env, fetchMetadata = fetch) {
   const paymentVars = paymentConfiguration(env);
+  const groupsSecrets = groupsConfiguration(env);
   const configurations = [];
   for (const [project, worker] of Object.entries(targets)) {
     const token = project === 'staging-site-worker'
@@ -172,6 +199,7 @@ export async function prepareDeployment(env, fetchMetadata = fetch) {
   for (const [project, config] of configurations) {
     writeFileSync(resolve(env.RUNNER_TEMP, `${project}.json`), JSON.stringify(config), { mode: 0o600 });
   }
+  writeFileSync(resolve(env.RUNNER_TEMP, 'staging-groups-secrets.json'), JSON.stringify(groupsSecrets), { mode: 0o600 });
   writeFileSync(resolve(env.RUNNER_TEMP, 'staging-payment-secrets.json'), JSON.stringify({
     STRIPE_SECRET_KEY: env.STRIPE_SANDBOX_RESTRICTED_KEY,
     PURCHASE_REFERENCE_SECRET: env.STAGING_PURCHASE_REFERENCE_SECRET,

@@ -42,6 +42,22 @@ enum LandingPromotionalCardDesign {
     wideContentWidth: 426,
     wideContentInset: 140,
     wideArtworkTop: 17,
+  ),
+
+  /// Groups promotional-card tokens. Reuses the venue photograph until
+  /// dedicated groups artwork is supplied.
+  groups(
+    semanticId: 'groupsCard',
+    backgroundColor: AppColors.energeticPlum,
+    foregroundColor: AppColors.lightForeground,
+    ctaAppearance: LandingCtaAppearance.brandYellow,
+    imageAsset: AppAssets.venueGroup,
+    artworkSide: LandingPromotionalArtworkSide.trailing,
+    intrinsicArtworkSize: Size(673, 410),
+    wideHeight: 444,
+    wideContentWidth: 426,
+    wideContentInset: 140,
+    wideArtworkTop: 17,
   );
 
   const LandingPromotionalCardDesign({
