@@ -240,8 +240,8 @@ jobs:
           cache: npm
           cache-dependency-path: cloudflare/staging-site-worker/package-lock.json
 
-      - name: Test localized country collation
-        run: node --test test/tool/country_ordering.test.mjs
+      - name: Test localized country collation and the web loading shell
+        run: node --test test/tool/country_ordering.test.mjs test/tool/loading_shell.test.mjs
 
       - name: Install staging site Worker dependencies
         working-directory: cloudflare/staging-site-worker
