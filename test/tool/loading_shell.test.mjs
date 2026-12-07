@@ -17,8 +17,15 @@ function runShell(languages) {
   const text = { textContent: '' };
   const reload = { textContent: '', clicks: [] };
   reload.addEventListener = (_, handler) => reload.clicks.push(handler);
-  const shell = { removed: false, querySelector: () => problem, remove() { this.removed = true; } };
+  const shell = {
+    removed: false,
+    attributes: { 'aria-busy': 'true' },
+    querySelector: () => problem,
+    setAttribute(name, value) { this.attributes[name] = value; },
+    remove() { this.removed = true; },
+  };
   const elements = { 'funapp-shell': shell, 'funapp-problem-text': text, 'funapp-reload': reload };
+  const reloads = { count: 0 };
   let nextTimer = 0;
   const window = {
     addEventListener: (type, handler, options) =>
@@ -32,7 +39,7 @@ function runShell(languages) {
   vm.runInNewContext(shellScript, {
     window, navigator,
     document: { getElementById: (id) => elements[id] },
-    location: { reload() {} },
+    location: { reload() { reloads.count++; } },
     setTimeout: (fn) => { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout: (id) => timers.delete(id),
     requestAnimationFrame: (fn) => frames.push(fn),
@@ -41,7 +48,7 @@ function runShell(languages) {
     if (l.once) listeners.splice(listeners.indexOf(l), 1);
     l.handler(event);
   });
-  return { problem, text, reload, shell, listeners, timers, frames, fire };
+  return { problem, text, reload, shell, listeners, timers, frames, reloads, fire };
 }
 
 test('the shell script is present', () => {
@@ -112,4 +119,41 @@ test('after the first frame the shell is removed and failure handling is torn do
   shell.fire('error', { target: { tagName: 'SCRIPT' } });
   shell.fire('unhandledrejection');
   assert.equal(shell.problem.hidden, true, 'late errors cannot reactivate the failure UI');
+});
+
+test('the shell is busy during normal startup and the markup starts busy', () => {
+  assert.match(index, /<div id="funapp-shell" aria-busy="true">/);
+  const shell = runShell(['en']);
+  assert.equal(shell.shell.attributes['aria-busy'], 'true');
+  assert.equal(shell.problem.hidden, true);
+});
+
+for (const [name, trigger] of [
+  ['a script load failure', (s) => s.fire('error', { target: { tagName: 'SCRIPT' } })],
+  ['an unhandled rejection', (s) => s.fire('unhandledrejection')],
+  ['a slow start', (s) => [...s.timers.values()].forEach((fn) => fn())],
+]) {
+  test(`${name} clears busy so the alert is announced, and Reload works`, () => {
+    const shell = runShell(['en']);
+    trigger(shell);
+
+    assert.equal(shell.shell.attributes['aria-busy'], 'false');
+    assert.equal(shell.problem.hidden, false);
+    assert.equal(shell.shell.removed, false, 'the shell stays until Flutter takes over');
+    shell.reload.clicks[0]();
+    assert.equal(shell.reloads.count, 1);
+  });
+}
+
+test('an unrelated error leaves the shell busy', () => {
+  const shell = runShell(['en']);
+  shell.fire('error', { target: { tagName: 'IMG' } });
+  assert.equal(shell.shell.attributes['aria-busy'], 'true');
+});
+
+test('the failure alert is not nested in a busy region once shown', () => {
+  assert.match(index, /role="alert" hidden/);
+  const show = /function showProblem\(\) \{([^}]*)\}/.exec(shellScript)[1];
+  assert.ok(show.indexOf("'aria-busy', 'false'") < show.indexOf('problem.hidden = false'),
+    'busy is cleared before the alert is revealed');
 });

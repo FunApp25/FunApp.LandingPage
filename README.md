@@ -1399,15 +1399,30 @@ the staging database in Western Europe (`WEUR`, no jurisdiction restriction)
 in account `c50680194e3202b0ea168b83852020bd`. Migrations `0001` through
 `0003` were applied and the staging schema was verified. For future staging
 migrations, verify account and database ownership, inspect `d1_migrations`,
-and capture a pre-migration D1 Time Travel bookmark:
+and capture a pre-migration D1 Time Travel bookmark. Remote Wrangler commands
+act on whichever account your credentials and `CLOUDFLARE_ACCOUNT_ID` select, so
+confirm the intended account first. Authenticate as yourself (for example
+`npx wrangler login`, or a token kept outside the repository); never commit
+credentials or account-specific shell configuration. Always pass `--env staging`
+for staging: without it, the command resolves the production binding.
 
 ```bash
 cd cloudflare/venue-interest-worker
 npx wrangler d1 migrations apply GROUPS_DB --local              # local development
-~/.local/bin/funapp-cf npx wrangler d1 time-travel info GROUPS_DB --env staging
-~/.local/bin/funapp-cf npx wrangler d1 migrations apply GROUPS_DB --remote --env staging
-npx wrangler d1 migrations apply GROUPS_DB --remote --env=""    # production
+
+# Staging, remote. Select the staging account, then confirm it before any write.
+export CLOUDFLARE_ACCOUNT_ID=c50680194e3202b0ea168b83852020bd
+npx wrangler whoami                                             # the account above is listed
+npx wrangler d1 info funapp-groups-staging                      # uuid is b1921b68-20c9-4633-8765-c6469e6d6326
+npx wrangler d1 time-travel info GROUPS_DB --env staging
+npx wrangler d1 migrations list GROUPS_DB --remote --env staging
+npx wrangler d1 migrations apply GROUPS_DB --remote --env staging
+
+# Production, remote (separate release gate; verify its account the same way).
+npx wrangler d1 migrations apply GROUPS_DB --remote --env=""
 ```
+
+Stop if the account or the database UUID differs from the table above.
 
 D1 migrations are forward-only. For a staging code rollback, revert through a
 PR to `dev` and keep the schema and data, including `waitlist_referral_claims`.

@@ -110,6 +110,8 @@ final class _Notice extends StatelessWidget {
                 Semantics(
                   label: actionSemanticsLabel,
                   button: true,
+                  enabled: onAction != null,
+                  onTap: onAction,
                   excludeSemantics: true,
                   child: TextButton(
                     key: const Key('groupInvitationNoticeAction'),

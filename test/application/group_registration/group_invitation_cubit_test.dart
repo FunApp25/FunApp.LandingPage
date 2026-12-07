@@ -130,4 +130,32 @@ void main() {
     expect(cubit.state, isA<GroupInvitationRemoved>());
     expect(cubit.state.selectedCode, isNull);
   });
+
+  test('closing the cubit while a lookup is in flight emits nothing', () async {
+    final gate = Completer<Either<GroupInvitationFailure, GroupInvitation>>();
+    final cubit = GroupInvitationCubit(
+      FakeGroupRepository(invitation: (_) => gate.future),
+    );
+    final emitted = <GroupInvitationState>[];
+    final subscription = cubit.stream.listen(emitted.add);
+    final pending = cubit.resolve(validCode);
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state, isA<GroupInvitationResolving>());
+
+    await cubit.close();
+    gate.complete(
+      right(
+        GroupInvitation(
+          referralCode: ReferralCode.tryParse(validCode)!,
+          displayName: none<String>(),
+        ),
+      ),
+    );
+
+    // Completes without the StateError an emit after close would throw.
+    await pending;
+    await subscription.cancel();
+    expect(cubit.state, isA<GroupInvitationResolving>());
+    expect(emitted.whereType<GroupInvitationSelected>(), isEmpty);
+  });
 }

@@ -31,8 +31,9 @@ class GroupInvitationCubit extends Cubit<GroupInvitationState> {
         emit(GroupInvitationState.resolving(code));
         final result = await _repository.resolveInvitation(code);
 
-        // The member may have removed the invitation while it resolved.
-        if (state is GroupInvitationResolving) {
+        // The member may have removed the invitation, or left the page,
+        // while it resolved.
+        if (!isClosed && state is GroupInvitationResolving) {
           emit(
             result.fold(
               (failure) => failure == GroupInvitationFailure.invalid

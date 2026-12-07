@@ -105,7 +105,8 @@
       document.getElementById('funapp-reload').textContent = messages[lang][1];
       document.getElementById('funapp-reload').addEventListener('click', function () { location.reload(); });
 
-      function showProblem() { problem.hidden = false; }
+      // A busy region may suppress announcements inside it, so clear busy first.
+      function showProblem() { shell.setAttribute('aria-busy', 'false'); problem.hidden = false; }
       // Script-load failures (main.dart.js, engine) do not bubble, so capture.
       function onError(e) { if (e.target && e.target.tagName === 'SCRIPT') showProblem(); }
       // Slow-start fallback only: reveals the reload option, never hides the shell.
