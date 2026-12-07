@@ -216,9 +216,12 @@ VS Code and VSCodium use the shared Chrome launch profiles in
   `FUN_APP_VENUE_BOOKING_URL` from the ignored root `.env` and explicitly
   keeps registration and payment deferred. The equivalent terminal launch is
   shown below.
-- **Fun App Landing + Mock Registration** starts the registration Worker and
-  the **Development (Mock Registration)** Flutter profile. Use it to test
-  Here & Now registration at `http://localhost:7357` with payment deferred.
+- **Fun App Landing + Local Registration Worker** starts the registration
+  Worker and the **Development (Mock Registration)** Flutter profile. Use it to
+  test Group, society and Here & Now registration, invitation lookup and
+  referral claims at `http://localhost:7357` with payment deferred. The Worker
+  code and local D1 database are real; HubSpot is mocked. See
+  [Which backend does a manual test exercise?](#which-backend-does-a-manual-test-exercise).
 - **Fun App Landing + Mock Registration and Payment** starts both mock Workers
   and the **Development (Mock Registration + Payment)** Flutter profile. Use
   it for the deterministic Founding Friend registration and Checkout journey.
@@ -313,7 +316,7 @@ its existing site protection.
 | Local fake development | Default UI work with no registration or payment I/O. Venue submissions are deterministic local success; user registration and payment fail closed. | `puro flutter run -d chrome -t lib/main_dev.dart --no-web-resources-cdn`; build-only: `puro flutter build web --no-web-resources-cdn -t lib/main_dev.dart` | **Fun App Landing — Development** (first/default). | Flutter-selected localhost; build output is `build/web`. | Booking configuration is optional. The default mode requires no external services. |
 | Local booking configuration | Use the configured scheduler with deferred registration and payment. | Use the booking terminal launch above. | **Fun App Landing — Development (Booking .env)** | Flutter-selected localhost. | Set `FUN_APP_VENUE_BOOKING_URL` in the ignored root `.env`. |
 | Local direct HubSpot testing | Explicit browser-to-HubSpot testing for Here & Now and Founding Friend only. | `puro flutter run -d chrome -t lib/main_dev.dart --dart-define-from-file=.env --dart-define=FUN_APP_REGISTRATION_TRANSPORT=direct_hubspot --dart-define=FUN_APP_PAYMENT_TRANSPORT=deferred` | **Fun App Landing — Development (Direct HubSpot)** | Flutter-selected localhost. | Copy `.env.example` to ignored `.env` and set the public portal and two registration form IDs. No private token belongs in Flutter. |
-| Local mocked registration Worker | Exercise first-party registration serialization, validation, rate limiting, and deterministic responses without starting payment. | Start `npm run dev` in `cloudflare/venue-interest-worker`, then run `lib/main_dev.dart` on port `7357` with `.env`, `FUN_APP_REGISTRATION_TRANSPORT=local_worker`, and `FUN_APP_PAYMENT_TRANSPORT=deferred`. | **Fun App Landing + Mock Registration** compound. | Flutter at `http://localhost:7357`; registration Worker at `http://localhost:8787`. | Copy the registration `.dev.vars.example` to ignored `.dev.vars` and root `.env.example` to ignored `.env`. |
+| Local registration Worker with local D1 (mocked HubSpot) | Exercise Group, society and Here & Now registration, invitation lookup, referral claims, serialization, validation, rate limiting, and deterministic provider responses without starting payment. | Start `npm run dev` in `cloudflare/venue-interest-worker`, then run `lib/main_dev.dart` on port `7357` with `.env`, `FUN_APP_REGISTRATION_TRANSPORT=local_worker`, and `FUN_APP_PAYMENT_TRANSPORT=deferred`. | **Fun App Landing + Local Registration Worker** compound. | Flutter at `http://localhost:7357`; registration Worker at `http://localhost:8787`. | Copy the registration `.dev.vars.example` to ignored `.dev.vars` and root `.env.example` to ignored `.env`, then apply the local D1 migrations once (see [Groups and societies registration](#groups-and-societies-registration-d1)). |
 | Local mocked Worker integration | Exercise registration plus the complete deterministic Checkout/verification journey, without HubSpot or Stripe. | Start registration `npm run dev` and payment `npm run dev:mock`, then run `lib/main_dev.dart` on port `7357` with both `local_worker` defines. | **Fun App Landing + Mock Registration and Payment** compound. | Flutter at `http://localhost:7357`; Workers at ports `8787` and `8788`. | Same ignored `.env` and registration `.dev.vars`; payment `dev:mock` needs no file or credential. Copy its `.dev.vars.example` only to choose another scenario. |
 | Production-mode local run/build | Compile or inspect the exact production composition without deploying it. | Run: `puro flutter run -d chrome -t lib/main_prod.dart`; build: `puro flutter build web --no-web-resources-cdn -t lib/main_prod.dart`, then `puro dart run tool/prepare_intermediate_release_artifact.dart`. | **Fun App Landing — Production (Local Inspection)** | Localhost when run; `build/web` when built. | Venue and both registrations resolve to localhost. Payment routes target `https://funapp.world`, subject to browser CORS. Builds make no requests. |
 | Staging artifact build | Compile the staging composition and produce an upload-safe artifact. This is a build, not a supported local integration runtime. | `puro flutter build web --no-web-resources-cdn -t lib/main_staging.dart`, then `puro dart run tool/prepare_staging_release_artifact.dart`. | No extra launch configuration; use the terminal tasks above to avoid implying localhost is staging. | `build/web` only. The preparation tool removes `CNAME`, rejects bundled local legal assets, and adds staging canonical/noindex metadata. | Booking configuration is optional. No provider credential is required. Registration and payment requests target `https://staging.funapp.world`. |
@@ -342,19 +345,33 @@ The standalone Worker commands are also supported execution modes:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Local fake development | In-memory fake success | Deferred/fail-closed | Unavailable | Deferred/fail-closed | Unavailable | No | No | Implemented; local-only. |
 | Local direct HubSpot testing | In-memory fake success | Direct public HubSpot Forms API | **Real** development-selected forms | Deferred/fail-closed | Unavailable | **Can create HubSpot form records** when a developer submits | Cannot change production infrastructure, but supplied IDs may identify real HubSpot forms | Implemented; use only for explicitly authorized tests. |
-| Local mocked registration Worker | In-memory fake success | Local registration Worker | Mocked, no upstream call | Deferred/fail-closed | Unavailable | No | No | Implemented; deterministic. |
+| Local registration Worker with local D1 | In-memory fake success | Local registration Worker; Group registration and referral lookup use the same Worker and its local D1 | Mocked, no upstream call | Deferred/fail-closed | Unavailable | No | No | Implemented; deterministic. |
 | Local mocked Worker integration | In-memory fake success | Local registration Worker | Mocked, no upstream call | Local payment Worker | Mocked, no upstream call | No | No | Implemented; deterministic. |
 | Production-mode local run | Same-origin localhost request | Both registrations resolve to localhost | Requires separate local routing | Fixed `https://funapp.world` payment endpoints, subject to browser CORS | Production payment service boundary | No during build; runtime payment routes can attempt production requests | Payment requests target production | Use local mocked Worker integration for payment development. |
 | Staging artifact build | No runtime activity | No runtime activity | No runtime activity | No runtime activity | No runtime activity | No | No | Implemented build path; artifact is not deployed. |
 | Hosted staging | In-memory fake success; no staging Venue API route | `funapp-registration-forms-staging` staging-only adapter | Mocked, with no HubSpot identifiers or fallback | `funapp-founding-friend-payment-staging` | Stripe **sandbox only**; creation follows the required `STAGING_PAYMENT_CREATION_ENABLED` environment variable | Can create sandbox Checkout/Customer/payment records while enabled; never HubSpot records | No, when the documented identities/routes/Environment are used | Automated deployment verified; registration, sandbox Checkout and verification reported successful by the operator. See [operational status](#operational-configuration-and-rollback). |
 | Hosted production | `funapp-registration-forms` keeps the existing Venue submission path to HubSpot | Both forms are Worker-backed and controlled by independent release flags | Venue and each enabled registration's approved form | `funapp-founding-friend-payment` serves creation and verification | Live-mode configuration required | Venue and enabled registrations can create HubSpot records. Enabled Checkout can create live Stripe records. | This is production | Activation follows the [production release](#production-release). |
 
+### Which backend does a manual test exercise?
+
+| Goal | How | Real | Mocked or absent |
+| --- | --- | --- | --- |
+| Local Group, society and Here & Now testing | **Fun App Landing + Local Registration Worker** | Flutter Web; the registration Worker code (validation, moderation, idempotency, referral lookup and claims, synchronization state); a local SQLite D1 with migrations `0001`–`0003`; the rate limiter | HubSpot (`HUBSPOT_MOCK_SCENARIO` is mandatory on loopback, so no upstream call is possible); payment is deferred |
+| Hosted staging | Open `https://staging.funapp.world` behind Cloudflare Access after a `dev` deployment | The deployed staging Worker and staging D1 | HubSpot (`src/staging.ts` performs no HubSpot I/O); Stripe is sandbox-only |
+| Real HubSpot for Group registration | Not available locally or in staging | Production Worker only, once `SOCIETY_SUBMISSIONS_ENABLED` is `true` | Follow the [activation gate](#groups-and-societies-registration-d1): one authorized synthetic submission through the production Worker and form |
+| Real HubSpot from the browser | **Development (Direct HubSpot)** | Here & Now and Founding Friend only, through the public Forms API | Group registration stays deferred; this mode says nothing about the Group Worker |
+
+A local Flutter run cannot target staging: the staging entrypoint uses the fixed
+staging origin and the staging Worker sends CORS headers only to loopback
+development origins. Payment is real Stripe only in hosted staging (sandbox) and
+production.
+
 ### Trigger matrix
 
 | Event or command | Builds/tests | Deploys | Target and safety boundary |
 | --- | --- | --- | --- |
 | Press Run in VSCodium | Starts only the selected launch configuration. The first/default choice is fake development. | Nothing | The profile name identifies the booking, mock integration, direct HubSpot, or production inspection mode. |
-| Start **Landing + Mock Registration** | Starts Flutter plus the registration mock. | Nothing | Localhost only; payment remains deferred. |
+| Start **Landing + Local Registration Worker** | Starts Flutter plus the registration Worker (local D1, mocked HubSpot). | Nothing | Localhost only; payment remains deferred. |
 | Start **Landing + Mock Registration and Payment** | Starts Flutter plus both deterministic Workers. | Nothing | Localhost only; no HubSpot or Stripe request. |
 | Run any local `flutter build web --no-web-resources-cdn` command | Compiles the selected entrypoint into `build/web`. | Nothing | Build commands perform no provider I/O. Run the matching artifact preparation command before upload. |
 | Push a feature branch other than `dev` or `main` | No repository workflow is triggered solely by the push. | Nothing | No staging Worker uses Cloudflare Git integration or an automatic repository trigger. |
@@ -889,8 +906,8 @@ Fake local values live only in the tracked `.dev.vars.example`; copy that file
 to an ignored `.dev.vars` for local Wrangler development. Its required mock
 scenario makes both Venue and registration submissions deterministic and
 prevents HubSpot I/O. Start it with `npm run dev`; copy `.env.example` to the
-ignored root `.env`; then use **Fun App Landing + Mock Registration**. Change
-`HUBSPOT_MOCK_SCENARIO` and restart Wrangler to exercise `success`,
+ignored root `.env`; apply the local D1 migrations once; then use
+**Fun App Landing + Local Registration Worker**. Change `HUBSPOT_MOCK_SCENARIO` and restart Wrangler to exercise `success`,
 `provider_rejection`, `rate_limited`, `provider_unavailable`,
 `network_failure`, or `timeout`. Send malformed JSON or omit a required field
 to exercise request validation.
@@ -898,6 +915,7 @@ to exercise request validation.
 ```bash
 cd cloudflare/venue-interest-worker
 cp .dev.vars.example .dev.vars
+npx wrangler d1 migrations apply GROUPS_DB --local   # once; local database only
 npm run dev
 ```
 

@@ -84,7 +84,7 @@
   ],
   "compounds": [
     {
-      "name": "Fun App Landing + Mock Registration",
+      "name": "Fun App Landing + Local Registration Worker",
       "configurations": [
         "Fun App Registration Worker — Local Mock",
         "Fun App Landing — Development (Mock Registration)"
