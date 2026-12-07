@@ -1019,16 +1019,12 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pumpLandingApp(tester);
 
-    expect(
-      tester.getSemantics(
-        find.byKey(const Key('heroHeadlineSemantics')),
-      ),
-      matchesSemantics(
-        label:
-            'Fun App started from a belief that creating connections should be '
-            'SO much better',
-        isHeader: true,
-      ),
+    expectHeaderSemantics(
+      tester,
+      const Key('heroHeadlineSemantics'),
+      'Fun App started from a belief that creating connections should be '
+      'SO much better',
+      headingLevel: 1,
     );
     final imageSemantics = tester
         .getSemantics(find.byKey(const Key('heroImageSemantics')))

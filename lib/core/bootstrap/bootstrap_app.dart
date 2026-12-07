@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -43,6 +44,17 @@ const _firstFrameAssetTimeout = Duration(seconds: 5);
 
 // Matches the mobile hero composition breakpoint in `HeroSection`.
 const _mobileHeroMaxWidth = 600;
+
+SemanticsHandle? _webSemanticsHandle;
+
+/// Keeps Flutter's semantics tree on for the lifetime of the page.
+///
+/// Flutter Web otherwise builds it only after a user activates its hidden
+/// accessibility placeholder, which keyboard and screen-reader users have to
+/// discover first. The handle is intentionally never disposed, and repeated
+/// calls reuse it.
+SemanticsHandle enableWebSemantics() =>
+    _webSemanticsHandle ??= SemanticsBinding.instance.ensureSemantics();
 
 /// Loads the brand fonts and landing hero artwork before the first frame.
 ///
@@ -115,6 +127,7 @@ Future<void> bootstrapApp({
   required AppEnvironment environment,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
+  enableWebSemantics();
   configureBundledGoogleFonts();
   configureDependencies(environment);
   await preloadFirstFrameAssets();

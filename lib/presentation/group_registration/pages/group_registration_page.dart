@@ -315,6 +315,7 @@ final class _GroupRegistrationIntroduction extends StatelessWidget {
           const SizedBox(height: 14),
           Semantics(
             header: true,
+            headingLevel: 1,
             child: _withEmphasis(
               text: l10n.groupPageHeading,
               emphasis: l10n.groupPageHeadingEmphasis,

@@ -3,6 +3,7 @@ import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fun_app_landing_page/application/group_registration/group_registration_form_bloc/group_registration_form_bloc.dart';
@@ -748,6 +749,40 @@ void main() {
     });
   });
 
+  group('page headings', () {
+    for (final route in ['/groups', '/societies']) {
+      testWidgets('$route has one level-one heading before and after '
+          'registration', (tester) async {
+        setTestSurface(tester, _viewport);
+        final semantics = tester.ensureSemantics();
+        await _pump(tester, route);
+
+        expect(_levelOneHeadings(tester), ['Bring your group to Fun App']);
+
+        await _fillRequired(tester);
+        await _submit(tester);
+
+        expect(
+          _levelOneHeadings(tester),
+          hasLength(1),
+          reason: 'the success view replaces the introduction heading',
+        );
+        expect(
+          tester
+              .getSemantics(
+                find.byKey(
+                  const Key('groupRegistrationSuccessHeadingSemantics'),
+                ),
+              )
+              .getSemanticsData()
+              .headingLevel,
+          1,
+        );
+        semantics.dispose();
+      });
+    }
+  });
+
   group('optional membership', () {
     testWidgets('can be cleared after it was chosen', (tester) async {
       setTestSurface(tester, _viewport);
@@ -1241,4 +1276,25 @@ final class _GatedRepository extends FakeGroupRepository {
     await _gate;
     return right(receipt());
   }
+}
+
+/// Labels of every level-one heading currently exposed to accessibility.
+List<String> _levelOneHeadings(WidgetTester tester) {
+  final labels = <String>[];
+  void visit(SemanticsNode node) {
+    final data = node.getSemanticsData();
+    if (data.headingLevel == 1) {
+      labels.add(data.label);
+    }
+    node.visitChildren((child) {
+      visit(child);
+      return true;
+    });
+  }
+
+  visit(
+    tester.binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!,
+  );
+
+  return labels;
 }

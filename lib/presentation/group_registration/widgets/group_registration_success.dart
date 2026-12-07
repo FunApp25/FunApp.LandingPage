@@ -146,6 +146,7 @@ final class _GroupRegistrationSuccessState
                   key: const Key('groupRegistrationSuccessHeadingSemantics'),
                   container: true,
                   header: true,
+                  headingLevel: 1,
                   liveRegion: true,
                   focusable: true,
                   focused: _headingHasFocus,

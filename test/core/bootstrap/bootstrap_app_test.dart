@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fun_app_landing_page/core/bootstrap/bootstrap_app.dart';
@@ -52,6 +53,16 @@ void main() {
       expect(license, contains('END OF TERMS AND CONDITIONS'));
     },
   );
+
+  testWidgets('enables web semantics once and reuses the handle', (
+    tester,
+  ) async {
+    final handle = enableWebSemantics();
+
+    expect(SemanticsBinding.instance.semanticsEnabled, isTrue);
+    expect(enableWebSemantics(), same(handle));
+    handle.dispose();
+  });
 
   testWidgets(
     'preloads first-frame fonts and hero artwork without blocking startup',

@@ -258,6 +258,7 @@ final class _UserSignUpIntroduction extends StatelessWidget {
             Semantics(
               key: Key('userSignUpIntroduction-${experience.name}'),
               header: true,
+              headingLevel: 1,
               label: heading,
               excludeSemantics: true,
               child: Text.rich(

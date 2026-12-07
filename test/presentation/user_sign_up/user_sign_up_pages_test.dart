@@ -120,6 +120,7 @@ void main() {
                 tester,
                 Key('userSignUpIntroduction-$id'),
                 fullHeading,
+                headingLevel: 1,
               );
               expect(
                 tester
