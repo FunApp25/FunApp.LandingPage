@@ -158,31 +158,43 @@ void main() {
     });
 
     for (final (width, viaMenu) in [(1440.0, false), (390.0, true)]) {
-      testWidgets('FOR GROUPS in the landing header opens /groups at $width', (
-        tester,
-      ) async {
-        setTestSurface(tester, Size(width, 1000));
-        await _pump(tester, '/');
-        final l10n = lookupAppLocalizations(const Locale('en'));
+      testWidgets(
+        'FOR GROUPS in the landing header scrolls to the section and its CTA opens /groups at $width',
+        (
+          tester,
+        ) async {
+          setTestSurface(tester, Size(width, 1000));
+          await _pump(tester, '/');
+          final l10n = lookupAppLocalizations(const Locale('en'));
 
-        if (viaMenu) {
-          await tester.tap(find.byKey(const Key('landingMobileMenuButton')));
+          if (viaMenu) {
+            await tester.tap(find.byKey(const Key('landingMobileMenuButton')));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l10n.landingHeaderForGroups));
+          } else {
+            await tester.tap(
+              find.byKey(const Key('landingHeaderNavigationItem4')),
+            );
+          }
           await tester.pumpAndSettle();
-          await tester.tap(find.text(l10n.landingHeaderForGroups));
-        } else {
-          await tester.tap(
-            find.byKey(const Key('landingHeaderNavigationItem4')),
-          );
-        }
-        await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('groupRegistrationPage')), findsOneWidget);
-        expect(
-          find.byKey(const Key('groupRegistrationSchoolField')),
-          findsNothing,
-        );
-        expect(tester.takeException(), isNull);
-      });
+          expect(find.byKey(const Key('groupRegistrationPage')), findsNothing);
+          final cta = find.byKey(const Key('groupsCardCta'));
+          await tester.ensureVisible(cta);
+          await tester.tap(cta);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const Key('groupRegistrationPage')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('groupRegistrationSchoolField')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
 
     testWidgets(

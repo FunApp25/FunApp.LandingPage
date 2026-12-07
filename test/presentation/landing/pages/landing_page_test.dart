@@ -230,6 +230,7 @@ void main() {
       MembershipSection,
       FoundingFriendsSection,
       VenueSection,
+      GroupsSection,
     ];
     const footerTargets = <Type>[
       HeroSection,
@@ -290,6 +291,38 @@ void main() {
     );
     expect(scrollController.offset, scrollController.position.minScrollExtent);
     _expectTargetBelowHeader(tester, HeroSection);
+  });
+
+  testWidgets('Groups navigation scrolls without opening the form', (
+    tester,
+  ) async {
+    await pumpLandingApp(tester);
+
+    await tester.tap(find.byKey(const Key('landingHeaderNavigationItem4')));
+    await tester.pumpAndSettle();
+
+    _expectTargetBelowHeader(tester, GroupsSection);
+    expect(find.byType(LandingPage), findsOneWidget);
+    expect(find.byKey(const Key('groupRegistrationPage')), findsNothing);
+
+    final cta = find.byKey(const Key('groupsCardCta'));
+    await tester.ensureVisible(cta);
+    await tester.tap(cta);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('groupRegistrationPage')), findsOneWidget);
+  });
+
+  testWidgets('Groups navigation respects reduced motion', (tester) async {
+    await _pumpLandingPage(tester, disableAnimations: true);
+
+    await tester.tap(find.byKey(const Key('landingHeaderNavigationItem4')));
+    await tester.pump();
+
+    expect(
+      _scrollController(tester).position.isScrollingNotifier.value,
+      isFalse,
+    );
+    _expectTargetBelowHeader(tester, GroupsSection);
   });
 
   testWidgets('aligned navigation does not start a scroll activity', (
@@ -474,7 +507,7 @@ void main() {
     await pumpLandingApp(tester);
 
     for (final entry in const [
-      (prefix: 'landingHeaderNavigationItem', count: 4),
+      (prefix: 'landingHeaderNavigationItem', count: 5),
       (prefix: 'footerNavigationItem', count: 4),
     ]) {
       for (var index = 0; index < entry.count; index++) {
@@ -695,6 +728,7 @@ void main() {
         (index: 1, type: MembershipSection),
         (index: 2, type: FoundingFriendsSection),
         (index: 3, type: VenueSection),
+        (index: 4, type: GroupsSection),
       ]) {
         await _moveToPageEnd(tester);
         if (size.width < LandingHeader.mobileUxBreakpoint) {

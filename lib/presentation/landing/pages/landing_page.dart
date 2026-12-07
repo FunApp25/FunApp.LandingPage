@@ -50,6 +50,7 @@ final class _LandingPageState extends State<LandingPage> {
     debugLabel: 'landingFoundingFriendsSection',
   );
   final GlobalKey _venueKey = GlobalKey(debugLabel: 'landingVenueSection');
+  final GlobalKey _groupsKey = GlobalKey(debugLabel: 'landingGroupsSection');
   GlobalKey? _activeNavigationTarget;
   var _navigationRequest = 0;
 
@@ -186,7 +187,7 @@ final class _LandingPageState extends State<LandingPage> {
             onMembershipSelected: () => _scrollTo(_membershipKey),
             onFoundingFriendsSelected: () => _scrollTo(_foundingFriendsKey),
             onVenuesSelected: () => _scrollTo(_venueKey),
-            onGroupsSelected: _openGroupsPage,
+            onGroupsSelected: () => _scrollTo(_groupsKey),
             onContactSelected: _openHereAndNowPage,
           ),
           Expanded(
@@ -219,7 +220,10 @@ final class _LandingPageState extends State<LandingPage> {
                     key: _venueKey,
                     onCtaPressed: _openVenuePage,
                   ),
-                  GroupsSection(onCtaPressed: _openGroupsPage),
+                  GroupsSection(
+                    key: _groupsKey,
+                    onCtaPressed: _openGroupsPage,
+                  ),
                   const WelcomeStatementSection(),
                   const FaqSection(),
                 ],
