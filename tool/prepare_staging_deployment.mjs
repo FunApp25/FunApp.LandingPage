@@ -12,7 +12,7 @@ export const targets = {
 const stagingGroupsDatabase = {
   binding: 'GROUPS_DB',
   database_name: 'funapp-groups-staging',
-  database_id: '3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73',
+  database_id: 'b1921b68-20c9-4633-8765-c6469e6d6326',
 };
 
 export function groupsConfiguration(env) {

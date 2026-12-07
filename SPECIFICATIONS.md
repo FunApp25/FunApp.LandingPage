@@ -1372,7 +1372,8 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   `STAGING_PAYMENT_CREATION_ENABLED`, `STRIPE_SANDBOX_PRICE_ID`, and
   `STRIPE_SANDBOX_AUTOMATIC_TAX_ENABLED`. Required secrets are
   `CLOUDFLARE_STAGING_SITE_API_TOKEN`, `CLOUDFLARE_WORKERS_API_TOKEN`,
-  `STRIPE_SANDBOX_RESTRICTED_KEY`, and `STAGING_PURCHASE_REFERENCE_SECRET`.
+  `STRIPE_SANDBOX_RESTRICTED_KEY`, `STAGING_PURCHASE_REFERENCE_SECRET`, and
+  `STAGING_GROUPS_HMAC_SECRET`.
   The site token remains distinct from the two-API-Worker token. Existing
   least-privilege credentials need required metadata read and deployment access
   to their respective Workers, with no added DNS, route, or Access permissions.
@@ -1413,8 +1414,9 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   Cloudflare. Review version-bound variables/secrets first: an older version may
   restore pre-rotation secrets. See the README operational procedure. No
   rollback automatically changes routing or production resources.
-- Dashboard-managed staging routes remain only
-  `staging.funapp.world/api/registrations/*` to the staging registration Worker
+- Dashboard-managed staging routes send
+  `staging.funapp.world/api/registrations/*` and
+  `staging.funapp.world/api/groups/*` to the staging registration Worker,
   and `staging.funapp.world/api/founding-friend-payments/*` to the staging
   payment Worker. The existing site Worker Custom Domain, Cloudflare-created DNS record
   and certificate, those routes, and hostname-based Access remain externally
@@ -1426,19 +1428,23 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   `funapp.world/api/venue-interest*` route is unchanged.
 - D1 databases are separate per environment and declared explicitly (Wrangler
   environments do not inherit them): staging `funapp-groups-staging`
-  (`3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73`), production `funapp-groups-production`
+  (`b1921b68-20c9-4633-8765-c6469e6d6326`), production `funapp-groups-production`
   (`9a77ad14-66e1-404d-bae9-d37361cb9b19`), both bound as `GROUPS_DB`. Production
   preflight pins the production binding and fails on any other database. The
   staging generated configuration pins the staging binding, declares it
   explicitly instead of through `keep_bindings`, and rejects the production ID.
   Version-controlled forward-only migrations in
   `cloudflare/venue-interest-worker/migrations/` are applied manually; no
-  pipeline runs remote migrations. The release uploads `GROUPS_HMAC_SECRET` with
-  the version only when `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
+  pipeline runs remote migrations. Staging uses the CI deployment account
+  `c50680194e3202b0ea168b83852020bd`, with primary region `WEUR` and no
+  jurisdiction restriction. Staging migrations `0001` through `0003` were
+  applied and verified on 2026-12-07. The production release uploads
+  `GROUPS_HMAC_SECRET` with the version only when
+  `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
   `SOCIETY_SUBMISSIONS_ENABLED` to be exactly `true` or `false` like the other
-  flags; staging requires `STAGING_GROUPS_HMAC_SECRET`. The new
-  `/api/groups/*` path is outside the existing registration routes and needs
-  externally managed production and staging routes.
+  flags. Staging maps `STAGING_GROUPS_HMAC_SECRET` to the registration Worker's
+  `GROUPS_HMAC_SECRET` on deployment. The production `/api/groups/*` path
+  requires its own dashboard-managed route before activation.
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared

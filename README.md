@@ -413,12 +413,15 @@ Custom Domain, the intended dashboard-managed Worker Routes are:
 staging.funapp.world/api/registrations/*
   -> funapp-registration-forms-staging
 
+staging.funapp.world/api/groups/*
+  -> funapp-registration-forms-staging
+
 staging.funapp.world/api/founding-friend-payments/*
   -> funapp-founding-friend-payment-staging
 ```
 
 Cloudflare creates the DNS record and certificate for a Worker Custom Domain.
-The two more-specific Routes then take precedence over that site origin and send
+The more-specific Routes then take precedence over that site origin and send
 only the API families to their isolated Workers. Those Workers still accept
 only their exact supported paths and return `404` for other suffixes. If a
 Route is absent or incorrect, the site Worker also fails closed for every
@@ -1383,31 +1386,37 @@ Activation and configuration:
 
 | Environment | D1 database | Database ID | Binding |
 | --- | --- | --- | --- |
-| Staging (`funapp-registration-forms-staging`) | `funapp-groups-staging` | `3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73` | `GROUPS_DB` |
+| Staging (`funapp-registration-forms-staging`) | `funapp-groups-staging` | `b1921b68-20c9-4633-8765-c6469e6d6326` | `GROUPS_DB` |
 | Production (`funapp-registration-forms`) | `funapp-groups-production` | `9a77ad14-66e1-404d-bae9-d37361cb9b19` | `GROUPS_DB` |
 
 Wrangler environments do not inherit D1 bindings, so each is declared in
 `wrangler.jsonc`. Production preflight pins the production ID; the staging
 generated configuration pins the staging ID, declares it explicitly (never via
 `keep_bindings`) and rejects the production ID. Neither pipeline runs
-migrations. Apply them manually **before** deploying code that needs them and
-before enabling the flag:
+migrations. Apply pending migrations manually **before** deploying code that
+needs them and before enabling the flag. On 2026-12-07, Cloudflare reported
+the staging database in Western Europe (`WEUR`, no jurisdiction restriction)
+in account `c50680194e3202b0ea168b83852020bd`. Migrations `0001` through
+`0003` were applied and the staging schema was verified. For future staging
+migrations, verify account and database ownership, inspect `d1_migrations`,
+and capture a pre-migration D1 Time Travel bookmark:
 
 ```bash
 cd cloudflare/venue-interest-worker
 npx wrangler d1 migrations apply GROUPS_DB --local              # local development
-npx wrangler d1 migrations apply GROUPS_DB --remote --env staging
+~/.local/bin/funapp-cf npx wrangler d1 time-travel info GROUPS_DB --env staging
+~/.local/bin/funapp-cf npx wrangler d1 migrations apply GROUPS_DB --remote --env staging
 npx wrangler d1 migrations apply GROUPS_DB --remote --env=""    # production
 ```
 
-D1 migrations are forward-only. To roll back: set `SOCIETY_SUBMISSIONS_ENABLED`
-to `false` and run the coordinated release (the routes then return `503`
-and the data is untouched); revert code through a PR. Prefer keeping the
-tables. Only for an unused staging database, drop in reverse dependency order
-(`group_associations`, `waitlist_registrants`, `group_registrations`, `groups`,
-`organisers`) and delete the `d1_migrations` rows. Never drop production
-tables that hold issued referral codes. Use D1 Time Travel to restore a
-database to an earlier point.
+D1 migrations are forward-only. For a staging code rollback, revert through a
+PR to `dev` and keep the schema and data, including `waitlist_referral_claims`.
+If the database itself needs recovery, review the effects on writes since the
+verified bookmark before authorizing a
+[D1 Time Travel restore](https://developers.cloudflare.com/d1/reference/time-travel/).
+For a production code rollback, set `SOCIETY_SUBMISSIONS_ENABLED` to `false`
+and run the coordinated release (the routes then return `503` and the data is
+untouched), then revert code through a PR.
 
 Manual and external requirements that this repository cannot satisfy:
 
@@ -1422,13 +1431,13 @@ Manual and external requirements that this repository cannot satisfy:
   used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
   must not be populated until a mirroring contract is approved (see
   SPECIFICATIONS.md). No live HubSpot submission has been exercised.
-- Add dashboard routes `funapp.world/api/groups/*` and
-  `staging.funapp.world/api/groups/*` to the registration Workers. The existing
-  `/api/registrations/*` routes already cover `society`. Confirm hostname-wide
-  Access still covers the staging route.
+- Add the production dashboard route `funapp.world/api/groups/*` to the
+  production registration Worker before activation. The existing
+  `/api/registrations/*` routes cover `society`. The staging Groups route is
+  configured on the staging registration Worker under hostname-wide Access.
 - Ensure the Workers deploy tokens may bind D1 databases.
-- Add GitHub secrets `STAGING_GROUPS_HMAC_SECRET` (staging) and
-  `GROUPS_HMAC_SECRET` (production), and production variables
+- The GitHub `staging` environment has `STAGING_GROUPS_HMAC_SECRET`. Add the
+  production secret `GROUPS_HMAC_SECRET` and production variables
   `SOCIETY_SUBMISSIONS_ENABLED` (`false`) and `HUBSPOT_SOCIETY_FORM_GUID`.
   `SOCIETY_SUBMISSIONS_ENABLED` is required on every production release, like
   the other flags; add it before the first release containing this change.

@@ -89,7 +89,7 @@ test('staging binds only its own D1 database, declared explicitly rather than ke
   assert.deepEqual(config.d1_databases, [{
     binding: 'GROUPS_DB',
     database_name: 'funapp-groups-staging',
-    database_id: '3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73',
+    database_id: 'b1921b68-20c9-4633-8765-c6469e6d6326',
   }]);
   assert.ok(!config.unsafe.metadata.keep_bindings.includes('d1'));
   assert.notEqual(source.d1_databases[0].database_id, source.env.staging.d1_databases[0].database_id);
@@ -411,7 +411,7 @@ for (const project of process.env.WORKER_PROJECT ? [process.env.WORKER_PROJECT] 
       assert.ok(!metadata.bindings.some((b) => b.type === 'ratelimit'));
       if (project === 'venue-interest-worker') {
         const databases = metadata.bindings.filter((b) => b.type === 'd1');
-        assert.deepEqual(databases.map((b) => [b.name, b.id]), [['GROUPS_DB', '3e0d9ea7-f3b9-4f1c-acf3-ce775ebd5a73']]);
+        assert.deepEqual(databases.map((b) => [b.name, b.id]), [['GROUPS_DB', 'b1921b68-20c9-4633-8765-c6469e6d6326']]);
         assert.deepEqual(metadata.bindings.filter((b) => b.type === 'secret_text').map((b) => b.name), ['GROUPS_HMAC_SECRET']);
         assert.ok(!(result.stdout + result.stderr).includes(environment.STAGING_GROUPS_HMAC_SECRET));
       }
