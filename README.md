@@ -111,6 +111,27 @@ application is a Flutter Web-only project deployed through GitHub Pages.
   `puro dart run tool/verify_web_resources.dart` after artifact preparation.
   CanvasKit filenames are not version-hashed: retain host cache revalidation;
   do not add an immutable cache policy to `canvaskit/`.
+- `web/index.html` shows a small HTML/CSS loading shell (logo and brand dots;
+  its only text is the failure message described below) and inlines Flutter's generated bootstrap through the
+  `{{flutter_bootstrap_js}}` template. The shell is removed on the engine's
+  `flutter-first-frame` event. `bootstrapApp` first loads the Manrope and
+  Instrument Serif fonts, the header logo and, on the landing route, the hero
+  artwork (guarded by a 5-second timeout), because the engine reports its
+  first frame before those assets arrive. Script or engine failures, unhandled
+  rejections and a 30-second slow start reveal a reload message in the shell;
+  its handlers and timer are removed at handoff so later errors cannot bring it
+  back. The message is selected from the browser's languages (English,
+  Spanish, Welsh, Belarusian; English fallback) because Flutter localization
+  does not exist yet. The Spanish, Welsh and Belarusian wording is drafted
+  and still needs native review; keep its language codes in step with
+  `lib/l10n/` (`test/tool/loading_shell.test.mjs` checks this). Flutter
+  semantics are enabled at startup through `enableWebSemantics()` (one
+  app-lifetime handle); otherwise Flutter Web builds them only after a user
+  activates its hidden accessibility placeholder. The landing hero, sign-up,
+  Venue, Groups and Societies page titles are level-one headings, as the
+  legal documents already were. Keep the exact production `robots` and
+  `canonical` tags in `web/index.html`: the staging preparation tool rewrites
+  them by exact match.
 - Flutter localization supports complete application-UI catalogs for English,
   Spanish, Welsh, and Belarusian, with English as the source and unsupported-
   locale fallback language. Published legal documents remain English (`en-GB`); interface labels are
