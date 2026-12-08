@@ -57,6 +57,9 @@ jobs:
           node --test --test-name-pattern='^venue-interest-worker$'
           ../../test/tool/production_worker_preflight.test.mjs
 
+      - name: Test production readiness gate
+        run: node --test ../../test/tool/production_readiness.test.mjs
+
       - name: Validate version upload with the release tool
         run: node "$GITHUB_WORKSPACE/tool/staging-wrangler/wrangler.mjs" versions upload --dry-run --env="" --config wrangler.jsonc
 

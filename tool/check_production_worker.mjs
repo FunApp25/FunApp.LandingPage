@@ -18,7 +18,7 @@ export const targets = {
     database: {
       binding: 'GROUPS_DB',
       database_name: 'funapp-groups-production',
-      database_id: '9a77ad14-66e1-404d-bae9-d37361cb9b19',
+      database_id: '06c92014-8387-4111-8819-67ca88f399c7',
     },
     flags: {
       HERE_AND_NOW_SUBMISSIONS_ENABLED: 'AUTHORIZE_HERE_AND_NOW_SUBMISSIONS',
@@ -36,22 +36,25 @@ export const targets = {
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const requireWrangler = createRequire(new URL('./staging-wrangler/package.json', import.meta.url));
 
-function projectDirectory(project) {
+export const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
+
+// `root` lets the pre-merge gate read a candidate checkout as data; releases use this repository.
+function projectDirectory(project, root = repositoryRoot) {
   if (!Object.hasOwn(targets, project)) throw new Error('Unknown production Worker project');
-  return fileURLToPath(new URL(`../cloudflare/${project}/`, import.meta.url));
+  return resolve(root, 'cloudflare', project);
 }
 
-export function readProductionWorkerConfig(project) {
-  const config = resolve(projectDirectory(project), 'wrangler.jsonc');
+export function readProductionWorkerConfig(project, root) {
+  const config = resolve(projectDirectory(project, root), 'wrangler.jsonc');
   return requireWrangler('wrangler').unstable_readConfig({ config, env: '' });
 }
 
-export function checkProductionWorker(project, config, env) {
+export function checkProductionWorker(project, config, env, root) {
   const event = env.GITHUB_EVENT_NAME;
   if (env.GITHUB_REF !== 'refs/heads/main' || (event !== 'push' && event !== 'workflow_dispatch')) {
     throw new Error('Production preflight requires a main push or workflow dispatch');
   }
-  const main = resolve(projectDirectory(project), 'src/index.ts');
+  const main = resolve(projectDirectory(project, root), 'src/index.ts');
   const target = targets[project];
   if (
     config.name !== target.name || config.main !== main || config.account_id !== undefined ||
@@ -165,9 +168,9 @@ export function productionSecrets(project, env) {
   return env.SOCIETY_SUBMISSIONS_ENABLED === 'true' ? { GROUPS_HMAC_SECRET: env.GROUPS_HMAC_SECRET } : null;
 }
 
-export async function preflightProductionRelease(env, fetchMetadata = fetch) {
+export async function preflightProductionRelease(env, fetchMetadata = fetch, root) {
   for (const project of Object.keys(targets)) {
-    checkProductionWorker(project, readProductionWorkerConfig(project), env);
+    checkProductionWorker(project, readProductionWorkerConfig(project, root), env, root);
   }
   async function read(url, headers, failure) {
     try {

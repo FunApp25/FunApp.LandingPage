@@ -1387,7 +1387,7 @@ Activation and configuration:
 | Environment | D1 database | Database ID | Binding |
 | --- | --- | --- | --- |
 | Staging (`funapp-registration-forms-staging`) | `funapp-groups-staging` | `b1921b68-20c9-4633-8765-c6469e6d6326` | `GROUPS_DB` |
-| Production (`funapp-registration-forms`) | `funapp-groups-production` | `9a77ad14-66e1-404d-bae9-d37361cb9b19` | `GROUPS_DB` |
+| Production (`funapp-registration-forms`) | `funapp-groups-production` | `06c92014-8387-4111-8819-67ca88f399c7` | `GROUPS_DB` |
 
 Wrangler environments do not inherit D1 bindings, so each is declared in
 `wrangler.jsonc`. Production preflight pins the production ID; the staging
@@ -1397,7 +1397,16 @@ migrations. Apply pending migrations manually **before** deploying code that
 needs them and before enabling the flag. On 2026-12-07, Cloudflare reported
 the staging database in Western Europe (`WEUR`, no jurisdiction restriction)
 in account `c50680194e3202b0ea168b83852020bd`. Migrations `0001` through
-`0003` were applied and the staging schema was verified. For future staging
+`0003` were applied and the staging schema was verified. On 2026-12-08 the
+earlier production ID (`9a77ad14-…`) was found to be absent from that account
+(Cloudflare `7404`; it had been found under a different account, which was not
+touched). `funapp-groups-production` was created in the deployment account with
+location hint `WEUR` and no jurisdiction restriction, matching staging, and
+migrations `0001` through `0003` were applied to the empty database. The ledger,
+all tables, indexes and both immutability triggers match staging's, and
+`PRAGMA foreign_key_check` returned no rows. The pre-migration Time Travel
+bookmark was `00000000-00000008-0000513b-1194f0e07fe2aacd28c9c525920fbbc1`.
+For future staging
 migrations, verify account and database ownership, inspect `d1_migrations`,
 and capture a pre-migration D1 Time Travel bookmark. Remote Wrangler commands
 act on whichever account your credentials and `CLOUDFLARE_ACCOUNT_ID` select, so
@@ -1446,10 +1455,12 @@ Manual and external requirements that this repository cannot satisfy:
   used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
   must not be populated until a mirroring contract is approved (see
   SPECIFICATIONS.md). No live HubSpot submission has been exercised.
-- Add the production dashboard route `funapp.world/api/groups/*` to the
-  production registration Worker before activation. The existing
-  `/api/registrations/*` routes cover `society`. The staging Groups route is
-  configured on the staging registration Worker under hostname-wide Access.
+- The production dashboard route `funapp.world/api/groups/*` targets the
+  production registration Worker (added 2026-12-08, after confirming it overlaps
+  no other route; the existing `/api/registrations/*` routes cover `society`).
+  Until a release containing the Groups code deploys, the previously deployed
+  Worker answers it. The staging Groups route is configured on the staging
+  registration Worker under hostname-wide Access.
 - Ensure the Workers deploy tokens may bind D1 databases.
 - The GitHub `staging` environment has `STAGING_GROUPS_HMAC_SECRET`. Add the
   production secret `GROUPS_HMAC_SECRET` and production variables
@@ -1791,6 +1802,22 @@ limit dispatch rights to authorized operators.
 | Secret `STRIPE_SECRET_KEY` | Restricted live Stripe key with the permissions described above. |
 | Secret `PURCHASE_REFERENCE_SECRET` | Independent production-only secret. Use at least 32 high-entropy characters, without surrounding whitespace, CR/LF, or NUL. Keep stable to preserve purchase recovery. |
 | Variable `FUN_APP_VENUE_BOOKING_URL` | Optional public production booking URL, the only environment setting injected into the web build. |
+
+`tool/check_production_readiness.mjs` is a read-only production-readiness check
+(tests: `test/tool/production_readiness.test.mjs`, run by the required PR checks
+with an injected provider). It evaluates a candidate checkout, read as data only,
+as the push to `main` would release it: the whole release preflight (activation
+flags, form GUIDs, HMAC secret, Worker identities, bindings, live Price) plus the
+pinned deployment account, the pinned production D1 database, every migration in
+the ledger, every table, index and trigger the migrations create (including the
+immutable original-referral trigger), zero foreign-key violations, and the
+production Worker routes (`/api/groups/*` only when Society is enabled). It reports
+all blockers by name, never values, and separates insufficient token permission
+from a missing resource. It does **not** verify HubSpot form fields, option
+values or consent, or Worker write permission. **No workflow runs it before merge
+yet, and no ruleset requires it**; the `main` ruleset currently requires none of
+the Validation checks either. Run `node tool/check_production_readiness.mjs
+[candidate-root]` only in a trusted job that holds the `production` Environment.
 
 The release checks both Worker identities and disabled public previews,
 binding types, the retained legacy Venue form, and the live Price before

@@ -126,7 +126,7 @@ for (const [project, baseEnv] of [
         const [database] = config.d1_databases;
         assert.equal(database.binding, 'GROUPS_DB');
         assert.equal(database.database_name, 'funapp-groups-production');
-        assert.equal(database.database_id, '9a77ad14-66e1-404d-bae9-d37361cb9b19');
+        assert.equal(database.database_id, '06c92014-8387-4111-8819-67ca88f399c7');
         for (const d1_databases of [
           undefined,
           [],

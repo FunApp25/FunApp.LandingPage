@@ -13,7 +13,7 @@
     {
       "binding": "GROUPS_DB",
       "database_name": "funapp-groups-production",
-      "database_id": "9a77ad14-66e1-404d-bae9-d37361cb9b19",
+      "database_id": "06c92014-8387-4111-8819-67ca88f399c7",
       "migrations_dir": "migrations"
     }
   ],

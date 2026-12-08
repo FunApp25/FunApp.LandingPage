@@ -1431,7 +1431,7 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
 - D1 databases are separate per environment and declared explicitly (Wrangler
   environments do not inherit them): staging `funapp-groups-staging`
   (`b1921b68-20c9-4633-8765-c6469e6d6326`), production `funapp-groups-production`
-  (`9a77ad14-66e1-404d-bae9-d37361cb9b19`), both bound as `GROUPS_DB`. Production
+  (`06c92014-8387-4111-8819-67ca88f399c7`), both bound as `GROUPS_DB`. Production
   preflight pins the production binding and fails on any other database. The
   staging generated configuration pins the staging binding, declares it
   explicitly instead of through `keep_bindings`, and rejects the production ID.
@@ -1440,13 +1440,18 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   pipeline runs remote migrations. Staging uses the CI deployment account
   `c50680194e3202b0ea168b83852020bd`, with primary region `WEUR` and no
   jurisdiction restriction. Staging migrations `0001` through `0003` were
-  applied and verified on 2026-12-07. The production release uploads
+  applied and verified on 2026-12-07. The previous production ID was absent
+  from that account; `funapp-groups-production` was created there on
+  2026-12-08 with the same `WEUR` hint and no jurisdiction restriction, and
+  migrations `0001` through `0003` were applied and verified (schema matches
+  staging; no foreign-key violations). The production release uploads
   `GROUPS_HMAC_SECRET` with the version only when
   `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
   `SOCIETY_SUBMISSIONS_ENABLED` to be exactly `true` or `false` like the other
   flags. Staging maps `STAGING_GROUPS_HMAC_SECRET` to the registration Worker's
   `GROUPS_HMAC_SECRET` on deployment. The production `/api/groups/*` path
-  requires its own dashboard-managed route before activation.
+  has its own dashboard-managed route to the registration Worker (added
+  2026-12-08).
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared
