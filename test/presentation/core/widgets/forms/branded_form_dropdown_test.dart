@@ -121,6 +121,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'an optional selection can be cleared through the placeholder entry',
+    (
+      tester,
+    ) async {
+      String? value = 'First';
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return BrandedFormDropdown<String>(
+                  fieldKey: const Key('dropdown'),
+                  label: 'Label',
+                  semanticLabel: 'Label',
+                  placeholder: 'Choose',
+                  value: value,
+                  options: _options,
+                  allowClear: true,
+                  clearOptionKey: const Key('clear'),
+                  onChanged: (selected) => rebuild(() => value = selected),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Choose'), findsNothing);
+
+      await tester.tap(_field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('clear')).last);
+      await tester.pumpAndSettle();
+
+      expect(value, isNull);
+      expect(find.text('Choose'), findsOneWidget);
+      expect(find.text('First'), findsNothing);
+
+      await tester.tap(_field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second').last);
+      await tester.pumpAndSettle();
+
+      expect(value, 'Second');
+    },
+  );
+
+  testWidgets('offers no clearing entry unless asked', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: _dropdown(value: null))),
+    );
+    await tester.tap(_field);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose'), findsOneWidget);
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .items!
+          .length,
+      _options.length,
+    );
+  });
+
   testWidgets('retains form validation and external errors', (tester) async {
     final form = GlobalKey<FormState>();
     await tester.pumpWidget(

@@ -1,4 +1,22 @@
 import { hubSpotCountryValues } from './hubspot-country-values';
+import { keyedDigest } from './groups/identifiers';
+import {
+  generateReferralCode,
+  normalizeReferralCode,
+} from './groups/referral-code';
+import {
+  registerGroup,
+  GroupsStorageError,
+  type SyncOutcome,
+  type SynchronizationEvent,
+} from './groups/registration';
+import {
+  applyReferralClaim,
+  recordReferralClaim,
+  recordReferralClaimOutcome,
+  resolveActiveGroup,
+  type D1Like,
+} from './groups/repository';
 
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -10,6 +28,11 @@ export interface Env {
   HUBSPOT_FORM_GUID?: string;
   HUBSPOT_HERE_AND_NOW_FORM_GUID?: string;
   HUBSPOT_FOUNDING_FRIEND_FORM_GUID?: string;
+  HUBSPOT_SOCIETY_FORM_GUID?: string;
+  SOCIETY_SUBMISSIONS_ENABLED?: string;
+  GROUPS_DB?: D1Like;
+  /** Server-only key for email and payload digests. Permanent once groups exist. */
+  GROUPS_HMAC_SECRET?: string;
   REGISTRATION_SUBMISSIONS_ENABLED?: string;
   HERE_AND_NOW_SUBMISSIONS_ENABLED?: string;
   FOUNDING_FRIEND_SUBMISSIONS_ENABLED?: string;
@@ -28,11 +51,15 @@ export interface WorkerDependencies {
   submissionTimeoutMs?: number;
   registrationRateLimiter?: RateLimiter;
   registrationProvider?: 'hubspot' | 'staging_mock';
+  generateReferralCode?: () => string;
+  now?: () => number;
 }
 
 const venueEndpointPath = '/api/venue-interest';
 const hereAndNowEndpointPath = '/api/registrations/here-and-now';
 const foundingFriendEndpointPath = '/api/registrations/founding-friend';
+const societyEndpointPath = '/api/registrations/society';
+const groupLookupPathPattern = /^\/api\/groups\/([^/]+)$/;
 const maxRequestBodyBytes = 16 * 1024;
 const hubSpotSubmissionTimeoutMs = 10_000;
 
@@ -58,10 +85,54 @@ const registrationSharedFields = [
   'usageReason',
   'marketingConsent',
 ] as const;
-const hereAndNowAllowedFields = new Set(registrationSharedFields);
+// `referralCode` is an optional group invitation code, accepted only here.
+const hereAndNowAllowedFields = new Set([
+  ...registrationSharedFields,
+  'referralCode',
+]);
 const foundingFriendAllowedFields = new Set([
   ...registrationSharedFields,
   'country',
+]);
+const societyAllowedFields = new Set([
+  'submissionId',
+  'typeOfGroup',
+  'groupName',
+  'school',
+  'city',
+  'firstName',
+  'lastName',
+  'role',
+  'email',
+  'approximateMembers',
+  'intendedUses',
+  'marketingConsent',
+]);
+// Canonical HubSpot option values (verified against the portal), sent
+// unchanged. `school`, `role`, `group_name` and `city` are plain text.
+const universitySocietyType = 'University society';
+const typeOfGroupValues = new Set([
+  universitySocietyType,
+  'Sports club',
+  'Fitness group',
+  'Hobby club',
+  'Community group',
+  'Volunteering group',
+  'Faith or cultural group',
+  'Social group',
+  'Other',
+]);
+const intendedUseValues = new Set([
+  'Run events',
+  'Find new members',
+  'Promote socials',
+  'Venue discounts',
+]);
+const approximateMembersValues = new Set([
+  'Under 25',
+  '25 to 100',
+  '100 to 300',
+  '300 plus',
 ]);
 const genderValues = new Set([
   'Man',
@@ -111,6 +182,8 @@ interface UserRegistration {
   usageReason?: string;
   marketingConsent: boolean;
   country?: string;
+  /** Canonical group invitation code (Here & Now only), validated by the D1 lookup. */
+  referralCode?: string;
 }
 
 interface HubSpotField {
@@ -120,9 +193,27 @@ interface HubSpotField {
 
 type RegistrationWorkflow = 'here-and-now' | 'founding-friend';
 
+interface SocietyRegistration {
+  submissionId: string;
+  typeOfGroup: string;
+  groupName: string;
+  /** Required for, and only accepted with, the University society type. */
+  school?: string;
+  city?: string;
+  firstName: string;
+  lastName: string;
+  role: string;
+  email: string;
+  approximateMembers?: string;
+  intendedUses: string[];
+  marketingConsent: boolean;
+}
+
 type Endpoint =
   | { kind: 'venue' }
-  | { kind: 'registration'; workflow: RegistrationWorkflow };
+  | { kind: 'registration'; workflow: RegistrationWorkflow }
+  | { kind: 'society' }
+  | { kind: 'group-lookup'; code: string };
 
 type RegistrationAvailability = 'enabled' | 'disabled' | 'invalid';
 
@@ -141,16 +232,28 @@ export async function handleRequest(
     return errorResponse(404, 'not_found', requestId);
   } else if (
     request.method === 'OPTIONS' &&
-    endpoint.kind === 'registration' &&
+    endpoint.kind !== 'venue' &&
     corsHeaders !== null
   ) {
     return new Response(null, { status: 204, headers: corsHeaders });
-  } else if (request.method !== 'POST') {
+  }
+
+  const allowedMethod = endpoint.kind === 'group-lookup' ? 'GET' : 'POST';
+  if (request.method !== allowedMethod) {
     return errorResponse(
       405,
       'method_not_allowed',
       requestId,
-      { Allow: 'POST' },
+      { Allow: allowedMethod },
+      corsHeaders,
+    );
+  } else if (endpoint.kind === 'society' || endpoint.kind === 'group-lookup') {
+    return handleGroupsRequest(
+      request,
+      endpoint,
+      env,
+      dependencies,
+      requestId,
       corsHeaders,
     );
   }
@@ -234,6 +337,7 @@ export async function handleRequest(
   }
 
   let fields: HubSpotField[];
+  let registrationForAttribution: UserRegistration | undefined;
 
   try {
     const body = await readLimitedBody(request);
@@ -243,6 +347,7 @@ export async function handleRequest(
     } else {
       const registration = parseRegistration(body, endpoint.workflow);
       fields = registrationToHubSpotFields(registration);
+      registrationForAttribution = registration;
     }
   } catch (error) {
     if (
@@ -261,8 +366,48 @@ export async function handleRequest(
     }
   }
 
+  if (!usesStagingMock && (formGuid === null || !hasConfiguredText(portalId))) {
+    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+
+  // A referred registration records its intent durably BEFORE any provider
+  // call. If that is impossible nothing is submitted, so nothing can be
+  // accepted upstream and then lose its referral.
+  const attribution =
+    registrationForAttribution === undefined
+      ? null
+      : await beginReferralAttribution(
+          registrationForAttribution,
+          env,
+          dependencies,
+          usesStagingMock || isLoopbackHostname(url.hostname),
+          requestId,
+        );
+
+  if (attribution === 'unavailable') {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+
+  const conclude = (
+    response: Response,
+    outcome: ProviderOutcome,
+  ): Promise<Response> =>
+    concludeReferralAttribution(
+      attribution,
+      response,
+      outcome,
+      env,
+      dependencies,
+      requestId,
+    );
+  const registrationSucceeded = (): Promise<Response> =>
+    conclude(
+      new Response(null, { status: 204, headers: corsHeaders ?? {} }),
+      'accepted',
+    );
+
   if (usesStagingMock) {
-    return new Response(null, { status: 204, headers: corsHeaders ?? {} });
+    return registrationSucceeded();
   }
 
   if (formGuid === null || !hasConfiguredText(portalId)) {
@@ -272,7 +417,14 @@ export async function handleRequest(
   const mockResponse = localMockResponse(env, requestId, corsHeaders);
 
   if (mockResponse !== null) {
-    return mockResponse;
+    return conclude(
+      mockResponse,
+      mockResponse.status === 204
+        ? 'accepted'
+        : mockResponse.status === 422 || mockResponse.status === 429
+          ? 'rejected'
+          : 'uncertain',
+    );
   }
 
   const controller = new AbortController();
@@ -293,39 +445,37 @@ export async function handleRequest(
       },
     );
   } catch {
-    return errorResponse(
-      503,
-      'service_unavailable',
-      requestId,
-      {},
-      corsHeaders,
+    // A timeout or network error may still have reached HubSpot.
+    return conclude(
+      errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders),
+      'uncertain',
     );
   } finally {
     clearTimeout(timeout);
   }
 
   if (hubSpotResponse.status === 200) {
-    return new Response(null, { status: 204, headers: corsHeaders ?? {} });
+    return registrationSucceeded();
   } else if (hubSpotResponse.status === 400) {
-    return errorResponse(
-      422,
-      'submission_rejected',
-      requestId,
-      {},
-      corsHeaders,
+    return conclude(
+      errorResponse(422, 'submission_rejected', requestId, {}, corsHeaders),
+      'rejected',
     );
   } else if (hubSpotResponse.status === 429) {
-    return errorResponse(429, 'rate_limited', requestId, {}, corsHeaders);
+    return conclude(
+      errorResponse(429, 'rate_limited', requestId, {}, corsHeaders),
+      'rejected',
+    );
   } else if (hubSpotResponse.status >= 500 && hubSpotResponse.status <= 599) {
-    return errorResponse(
-      503,
-      'service_unavailable',
-      requestId,
-      {},
-      corsHeaders,
+    return conclude(
+      errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders),
+      'uncertain',
     );
   } else {
-    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+    return conclude(
+      errorResponse(500, 'unexpected', requestId, {}, corsHeaders),
+      'uncertain',
+    );
   }
 }
 
@@ -340,6 +490,441 @@ export const worker = {
 
 export default worker;
 
+type GroupsEndpoint = Extract<Endpoint, { kind: 'society' | 'group-lookup' }>;
+
+/** Group registration and public code resolution, backed by D1. */
+async function handleGroupsRequest(
+  request: Request,
+  endpoint: GroupsEndpoint,
+  env: Env,
+  dependencies: WorkerDependencies,
+  requestId: string,
+  corsHeaders: Headers | null,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const usesStagingMock = dependencies.registrationProvider === 'staging_mock';
+  const usesMock = usesStagingMock || isLoopbackHostname(url.hostname);
+  const availability = registrationAvailability(
+    usesMock
+      ? env.REGISTRATION_SUBMISSIONS_ENABLED
+      : env.SOCIETY_SUBMISSIONS_ENABLED,
+  );
+  const db = env.GROUPS_DB;
+  const rateLimiter =
+    dependencies.registrationRateLimiter ?? env.REGISTRATION_RATE_LIMITER;
+  const formGuid = societyFormGuid(env);
+  const secret = env.GROUPS_HMAC_SECRET;
+
+  if (availability === 'disabled') {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  } else if (
+    availability === 'invalid' ||
+    !hasValidMockConfiguration(env, url) ||
+    db === undefined ||
+    rateLimiter === undefined ||
+    (endpoint.kind === 'society' &&
+      (typeof secret !== 'string' ||
+        secret.length < 32 ||
+        (!usesMock && (formGuid === null || !hasValidPortalId(env.HUBSPOT_PORTAL_ID)))))
+  ) {
+    return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+
+  let rateLimitSucceeded: boolean;
+  try {
+    // One bucket per route and IP: a per-code key would not slow enumeration.
+    const rateLimitResult = await rateLimiter.limit({
+      key: registrationRateLimitKey(
+        request,
+        endpoint.kind === 'society' ? societyEndpointPath : '/api/groups',
+      ),
+    });
+    rateLimitSucceeded = rateLimitResult.success;
+  } catch {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+
+  if (!rateLimitSucceeded) {
+    return errorResponse(429, 'rate_limited', requestId, {}, corsHeaders);
+  } else if (endpoint.kind === 'group-lookup') {
+    return resolveGroup(db, endpoint.code, requestId, corsHeaders);
+  } else if (!isJsonContentType(request.headers.get('content-type'))) {
+    return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+  }
+
+  let registration: SocietyRegistration;
+  try {
+    registration = parseSocietyRegistration(await readLimitedBody(request));
+  } catch (error) {
+    if (
+      error instanceof InvalidRequestError ||
+      error instanceof RequestBodyTooLargeError
+    ) {
+      return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+    } else {
+      return errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+    }
+  }
+
+  const portalId = env.HUBSPOT_PORTAL_ID;
+  const submissionTimeoutMs =
+    dependencies.submissionTimeoutMs ?? hubSpotSubmissionTimeoutMs;
+  const upstreamFetch = dependencies.upstreamFetch ?? fetch;
+  const normalizedEmail = registration.email.trim().toLowerCase();
+  // Coarse provider detail for operator logs: an HTTP status or a failure kind.
+  let providerDetail: string | undefined;
+  const hubSpotEndpoint =
+    !usesMock && formGuid !== null && hasValidPortalId(portalId)
+      ? buildHubSpotEndpoint(portalId, formGuid)
+      : null;
+
+  try {
+    const result = await registerGroup(
+      {
+        db,
+        now: dependencies.now ?? Date.now,
+        newId: () => crypto.randomUUID(),
+        generateReferralCode:
+          dependencies.generateReferralCode ?? generateReferralCode,
+        observe: (submissionId, event) =>
+          logGroupSynchronization(submissionId, event, providerDetail, requestId),
+        submit: (referralCode) => {
+          const fields = societyToHubSpotFields(registration, referralCode);
+          if (usesStagingMock) {
+            return Promise.resolve('synced');
+          } else if (usesMock) {
+            return Promise.resolve(localMockOutcome(env.HUBSPOT_MOCK_SCENARIO));
+          } else if (hubSpotEndpoint !== null) {
+            return deliverToHubSpot(
+              hubSpotEndpoint,
+              fields,
+              upstreamFetch,
+              submissionTimeoutMs,
+              (detail) => {
+                providerDetail = detail;
+              },
+            );
+          } else {
+            return Promise.resolve('failed');
+          }
+        },
+      },
+      {
+        submissionId: registration.submissionId,
+        groupName: registration.groupName,
+        emailHmac: await keyedDigest(secret as string, 'email-v1', normalizedEmail),
+        payloadHmac: await keyedDigest(
+          secret as string,
+          'group-registration-v2',
+          // Every submitted field, so any change to a reused submissionId is a
+          // conflict. Selections are order-insensitive.
+          JSON.stringify([
+            registration.typeOfGroup,
+            registration.groupName,
+            registration.school ?? null,
+            registration.city ?? null,
+            registration.firstName,
+            registration.lastName,
+            registration.role,
+            normalizedEmail,
+            registration.approximateMembers ?? null,
+            [...registration.intendedUses].sort(),
+            registration.marketingConsent,
+          ]),
+        ),
+      },
+    );
+
+    if (result.kind === 'conflict') {
+      return errorResponse(409, 'submission_conflict', requestId, {}, corsHeaders);
+    } else if (result.kind === 'name_rejected') {
+      return errorResponse(400, 'group_name_not_allowed', requestId, {}, corsHeaders);
+    } else {
+      return jsonResponse(
+        result.synchronization === 'pending' ? 202 : result.created ? 201 : 200,
+        {
+          referralCode: result.referralCode,
+          synchronization: result.synchronization,
+        },
+        corsHeaders,
+      );
+    }
+  } catch (error) {
+    logOperatorEvent(
+      error instanceof GroupsStorageError
+        ? 'group_storage_failed'
+        : 'group_registration_unexpected',
+      requestId,
+    );
+    return error instanceof GroupsStorageError
+      ? errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders)
+      : errorResponse(500, 'unexpected', requestId, {}, corsHeaders);
+  }
+}
+
+/**
+ * Structured, personal-data-free signal for group synchronization trouble.
+ * `submissionId` is a random client UUID that locates the D1 ledger row
+ * (`group_registrations`); no name, email, code or form value is logged.
+ */
+function logGroupSynchronization(
+  submissionId: string,
+  event: SynchronizationEvent,
+  providerDetail: string | undefined,
+  requestId: string,
+): void {
+  if (event.kind === 'claim_failed') {
+    logOperatorEvent('group_sync_claim_failed', requestId, { submissionId });
+  } else if (event.kind === 'outcome_not_recorded') {
+    logOperatorEvent('group_sync_outcome_not_recorded', requestId, {
+      submissionId,
+      outcome: event.outcome,
+      providerDetail,
+    });
+  } else {
+    logOperatorEvent(`group_sync_${event.outcome}`, requestId, {
+      submissionId,
+      providerDetail,
+    });
+  }
+}
+
+async function resolveGroup(
+  db: D1Like,
+  rawCode: string,
+  requestId: string,
+  corsHeaders: Headers | null,
+): Promise<Response> {
+  const code = normalizeReferralCode(rawCode);
+
+  if (code === null) {
+    return errorResponse(400, 'invalid_request', requestId, {}, corsHeaders);
+  }
+
+  try {
+    const group = await resolveActiveGroup(db, code);
+    return group === null
+      ? errorResponse(404, 'not_found', requestId, {}, corsHeaders)
+      : jsonResponse(
+          200,
+          { referralCode: group.referralCode, displayName: group.displayName },
+          corsHeaders,
+        );
+  } catch {
+    return errorResponse(503, 'service_unavailable', requestId, {}, corsHeaders);
+  }
+}
+
+function societyFormGuid(env: Env): string | null {
+  const formGuid = env.HUBSPOT_SOCIETY_FORM_GUID;
+  const otherForms = [
+    venueFormGuid(env),
+    env.HUBSPOT_HERE_AND_NOW_FORM_GUID,
+    env.HUBSPOT_FOUNDING_FRIEND_FORM_GUID,
+  ];
+
+  if (
+    typeof formGuid === 'string' &&
+    guidPattern.test(formGuid) &&
+    !otherForms.some(
+      (other) =>
+        typeof other === 'string' &&
+        other.toLowerCase() === formGuid.toLowerCase(),
+    )
+  ) {
+    return formGuid;
+  } else {
+    return null;
+  }
+}
+
+function parseSocietyRegistration(body: string): SocietyRegistration {
+  const parsed = parseJsonObject(body, societyAllowedFields);
+  const submissionId = requiredSingleLineText(parsed, 'submissionId', 36);
+  const typeOfGroup = requiredSingleLineText(parsed, 'typeOfGroup', 64);
+  const groupName = requiredSingleLineText(parsed, 'groupName', 120);
+  const school = optionalSingleLineText(parsed, 'school', 256);
+  const city = optionalSingleLineText(parsed, 'city', 256);
+  const firstName = requiredSingleLineText(parsed, 'firstName', 256);
+  const lastName = requiredSingleLineText(parsed, 'lastName', 256);
+  const role = requiredSingleLineText(parsed, 'role', 256);
+  const email = requiredSingleLineText(parsed, 'email', 254);
+  const approximateMembers = optionalSingleLineText(
+    parsed,
+    'approximateMembers',
+    32,
+  );
+  const intendedUses = optionalIntendedUses(parsed);
+  const marketingConsent = requiredBoolean(parsed, 'marketingConsent');
+  const isUniversity = typeOfGroup === universitySocietyType;
+
+  if (!guidPattern.test(submissionId) || !registrationEmailPattern.test(email)) {
+    throw new InvalidRequestError();
+  } else if (!typeOfGroupValues.has(typeOfGroup)) {
+    throw new InvalidRequestError();
+  } else if (
+    (isUniversity && school === undefined) ||
+    (!isUniversity && school !== undefined)
+  ) {
+    throw new InvalidRequestError();
+  } else if (
+    approximateMembers !== undefined &&
+    !approximateMembersValues.has(approximateMembers)
+  ) {
+    throw new InvalidRequestError();
+  } else {
+    return {
+      submissionId: submissionId.toLowerCase(),
+      typeOfGroup,
+      groupName,
+      school,
+      city,
+      firstName,
+      lastName,
+      role,
+      email,
+      approximateMembers,
+      intendedUses,
+      marketingConsent,
+    };
+  }
+}
+
+/** Absent or empty means none; entries are distinct canonical HubSpot options. */
+function optionalIntendedUses(body: Record<string, unknown>): string[] {
+  const value = body.intendedUses;
+
+  if (value === undefined) {
+    return [];
+  } else if (
+    !Array.isArray(value) ||
+    value.some(
+      (entry) => typeof entry !== 'string' || !intendedUseValues.has(entry),
+    ) ||
+    new Set(value).size !== value.length
+  ) {
+    throw new InvalidRequestError();
+  } else {
+    return value as string[];
+  }
+}
+
+function societyToHubSpotFields(
+  registration: SocietyRegistration,
+  referralCode: string,
+): HubSpotField[] {
+  const fields = [
+    field('type_of_group', registration.typeOfGroup),
+    field('group_name', registration.groupName),
+  ];
+
+  if (registration.school !== undefined) {
+    fields.push(field('school', registration.school));
+  }
+
+  if (registration.city !== undefined) {
+    fields.push(field('city', registration.city));
+  }
+
+  fields.push(
+    field('firstname', registration.firstName),
+    field('lastname', registration.lastName),
+    field('jobtitle', registration.role),
+    field('email', registration.email),
+  );
+
+  // `approximateMembers` is validated and part of the idempotency digest but
+  // deliberately not forwarded: HubSpot has no matching property (removed
+  // 2026-12-06). Add a mapping here only if a suitable property is approved.
+
+  if (registration.intendedUses.length > 0) {
+    // One field, semicolon-joined without spaces: HubSpot's multiple-checkbox format.
+    fields.push(
+      field(
+        'what_would_you_like_fun_app_for',
+        registration.intendedUses.join(';'),
+      ),
+    );
+  }
+
+  fields.push(
+    field('marketing_consent', registration.marketingConsent.toString()),
+    field('fun_app_registration_code', referralCode),
+  );
+
+  return fields;
+}
+
+function localMockOutcome(scenario: string | undefined): SyncOutcome {
+  if (scenario === 'success') {
+    return 'synced';
+  } else if (scenario === 'provider_rejection') {
+    return 'rejected';
+  } else if (scenario === 'rate_limited') {
+    return 'failed';
+  } else {
+    return 'uncertain';
+  }
+}
+
+/**
+ * One attempt, never retried here. Only statuses that prove HubSpot did not
+ * process the submission are `failed`; timeouts, network errors, 5xx and
+ * unrecognised statuses are `uncertain`.
+ */
+async function deliverToHubSpot(
+  endpoint: URL,
+  fields: HubSpotField[],
+  upstreamFetch: UpstreamFetch,
+  timeoutMs: number,
+  observe: (detail: string) => void,
+): Promise<SyncOutcome> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await upstreamFetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fields }),
+      signal: controller.signal,
+    });
+
+    observe(`status_${response.status}`);
+    if (response.status === 200) {
+      return 'synced';
+    } else if (response.status === 400) {
+      return 'rejected';
+    } else if ([401, 403, 404, 429].includes(response.status)) {
+      return 'failed';
+    } else {
+      return 'uncertain';
+    }
+  } catch {
+    observe(controller.signal.aborted ? 'timeout' : 'network_error');
+    return 'uncertain';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function jsonResponse(
+  status: number,
+  body: Record<string, string | null>,
+  corsHeaders: Headers | null,
+): Response {
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+
+  if (corsHeaders !== null) {
+    corsHeaders.forEach((value, name) => headers.set(name, value));
+  }
+
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
 function endpointForPath(pathname: string): Endpoint | null {
   if (pathname === venueEndpointPath) {
     return { kind: 'venue' };
@@ -347,6 +932,13 @@ function endpointForPath(pathname: string): Endpoint | null {
     return { kind: 'registration', workflow: 'here-and-now' };
   } else if (pathname === foundingFriendEndpointPath) {
     return { kind: 'registration', workflow: 'founding-friend' };
+  } else if (pathname === societyEndpointPath) {
+    return { kind: 'society' };
+  }
+
+  const groupLookup = groupLookupPathPattern.exec(pathname);
+  if (groupLookup !== null) {
+    return { kind: 'group-lookup', code: groupLookup[1] };
   } else {
     return null;
   }
@@ -459,7 +1051,7 @@ function localDevelopmentCorsHeaders(
   ) {
     const headers = new Headers();
     headers.set('access-control-allow-origin', configuredOrigin);
-    headers.set('access-control-allow-methods', 'POST, OPTIONS');
+    headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
     headers.set('access-control-allow-headers', 'content-type');
     headers.set('vary', 'Origin');
     return headers;
@@ -622,6 +1214,11 @@ function parseRegistration(
     workflow === 'founding-friend'
       ? requiredSingleLineText(parsed, 'country')
       : undefined;
+  const rawReferralCode = optionalSingleLineText(parsed, 'referralCode', 32);
+  const referralCode =
+    rawReferralCode === undefined
+      ? undefined
+      : normalizeReferralCode(rawReferralCode);
 
   if (!registrationEmailPattern.test(email)) {
     throw new InvalidRequestError();
@@ -630,6 +1227,8 @@ function parseRegistration(
   } else if (gender !== undefined && !genderValues.has(gender)) {
     throw new InvalidRequestError();
   } else if (country !== undefined && !hubSpotCountryValues.has(country)) {
+    throw new InvalidRequestError();
+  } else if (rawReferralCode !== undefined && referralCode === null) {
     throw new InvalidRequestError();
   }
 
@@ -642,6 +1241,7 @@ function parseRegistration(
     usageReason,
     marketingConsent,
     country,
+    referralCode: referralCode ?? undefined,
   };
 }
 
@@ -835,13 +1435,135 @@ function venueToHubSpotFields(venueInterest: VenueInterest): HubSpotField[] {
   );
   fields.push(
     field('website', venueInterest.website),
-    field('first_name', venueInterest.firstName),
-    field('last_name', venueInterest.lastName),
+    field('firstname', venueInterest.firstName),
+    field('lastname', venueInterest.lastName),
     field('role', venueInterest.role),
     field('email', venueInterest.email),
   );
-  addOptionalField(fields, 'phone_number', venueInterest.phoneNumber);
+  addOptionalField(fields, 'mobilephone', venueInterest.phoneNumber);
   return fields;
+}
+
+type ProviderOutcome = 'accepted' | 'rejected' | 'uncertain';
+
+interface ReferralAttribution {
+  emailHmac: string;
+  referralCode: string;
+}
+
+/** Structured, personal-data-free signal for operators (Workers Logs). */
+function logReferralEvent(event: string, requestId: string): void {
+  logOperatorEvent(`here_and_now_referral_${event}`, requestId);
+}
+
+/** One JSON line for Workers Logs; callers must pass only non-personal fields. */
+function logOperatorEvent(
+  event: string,
+  requestId: string,
+  fields: Record<string, string | undefined> = {},
+): void {
+  console.error(JSON.stringify({ event, requestId, ...fields }));
+}
+
+/**
+ * Records a referred member's intent as a `pending` claim before the provider
+ * is called. Returns null when there is nothing to attribute (no code, groups
+ * not enabled here, or a code that is unknown or no longer active), which is
+ * ordinary registration; returns 'unavailable' when the claim could not be
+ * stored, so the caller must not submit anything.
+ */
+async function beginReferralAttribution(
+  registration: UserRegistration,
+  env: Env,
+  dependencies: WorkerDependencies,
+  usesMock: boolean,
+  requestId: string,
+): Promise<ReferralAttribution | null | 'unavailable'> {
+  const db = env.GROUPS_DB;
+  const secret = env.GROUPS_HMAC_SECRET;
+  const availability = registrationAvailability(
+    usesMock
+      ? env.REGISTRATION_SUBMISSIONS_ENABLED
+      : env.SOCIETY_SUBMISSIONS_ENABLED,
+  );
+
+  if (
+    registration.referralCode === undefined ||
+    availability !== 'enabled' ||
+    db === undefined ||
+    typeof secret !== 'string' ||
+    secret.length < 32
+  ) {
+    return null;
+  }
+
+  try {
+    const emailHmac = await keyedDigest(
+      secret,
+      'email-v1',
+      registration.email.trim().toLowerCase(),
+    );
+    const recorded = await recordReferralClaim(db, {
+      emailHmac,
+      referralCode: registration.referralCode,
+      now: (dependencies.now ?? Date.now)(),
+    });
+    return recorded
+      ? { emailHmac, referralCode: registration.referralCode }
+      : null;
+  } catch {
+    logReferralEvent('claim_unavailable', requestId);
+    return 'unavailable';
+  }
+}
+
+/**
+ * Settles the claim from the provider outcome and reports the result in the
+ * `x-referral-attribution` header (`applied` or `pending`) on a confirmed
+ * registration. `applied` is only claimed when the association was actually
+ * written; any D1 failure leaves a visible `pending` claim for reconciliation.
+ * The registration response itself is never changed by attribution trouble.
+ */
+async function concludeReferralAttribution(
+  attribution: ReferralAttribution | null,
+  response: Response,
+  outcome: ProviderOutcome,
+  env: Env,
+  dependencies: WorkerDependencies,
+  requestId: string,
+): Promise<Response> {
+  const db = env.GROUPS_DB;
+
+  if (attribution !== null && db !== undefined) {
+    const now = (dependencies.now ?? Date.now)();
+    let state: 'applied' | 'pending' = 'pending';
+
+    try {
+      if (outcome === 'accepted') {
+        const result = await applyReferralClaim(db, {
+          ...attribution,
+          registrantId: crypto.randomUUID(),
+          now,
+        });
+        state = result === 'applied' ? 'applied' : 'pending';
+      } else {
+        await recordReferralClaimOutcome(db, { ...attribution, outcome, now });
+      }
+    } catch {
+      logReferralEvent('d1_write_failed', requestId);
+    }
+
+    if (outcome === 'accepted') {
+      response.headers.set('x-referral-attribution', state);
+      if (state === 'pending') {
+        logReferralEvent('pending_after_accept', requestId);
+      }
+    } else if (outcome === 'uncertain') {
+      logReferralEvent('provider_outcome_uncertain', requestId);
+    }
+  }
+
+  return response;
 }
 
 function registrationToHubSpotFields(

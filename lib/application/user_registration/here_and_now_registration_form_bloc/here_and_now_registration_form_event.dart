@@ -36,6 +36,11 @@ sealed class HereAndNowRegistrationFormEvent
     required bool marketingConsent,
   }) = _MarketingConsentChanged;
 
+  /// Retains or clears the group invitation; unparseable input clears it.
+  const factory HereAndNowRegistrationFormEvent.referralCodeChanged(
+    String? referralCode,
+  ) = _ReferralCodeChanged;
+
   /// Attempts to submit the current draft once.
   const factory HereAndNowRegistrationFormEvent.submitted() = _Submitted;
 }

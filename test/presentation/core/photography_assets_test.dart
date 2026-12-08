@@ -22,12 +22,14 @@ void main() {
         AppAssets.heroPeople: (1412, 1434, 210000),
         AppAssets.connectionGroup: (1360, 614, 200000),
         AppAssets.foundingFriendsGroup: (673, 410, 70000),
+        AppAssets.groupsGroup: (673, 410, 70000),
         AppAssets.venueGroup: (673, 410, 85000),
         'assets/landing/founding_friends/2.0x/founding_friends_group.webp': (
           1346,
           820,
           220000,
         ),
+        'assets/landing/groups/2.0x/groups_group.webp': (1346, 820, 220000),
         'assets/landing/venues/2.0x/venue_group.webp': (1346, 820, 280000),
       };
 
@@ -62,6 +64,7 @@ void main() {
     () async {
       for (final path in [
         AppAssets.foundingFriendsGroup,
+        AppAssets.groupsGroup,
         AppAssets.venueGroup,
       ]) {
         for (final dpr in [1.0, 2.0, 3.0]) {

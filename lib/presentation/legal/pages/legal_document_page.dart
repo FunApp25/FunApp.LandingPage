@@ -14,11 +14,9 @@ import 'package:fun_app_landing_page/presentation/core/theme/app_sizes.dart';
 import 'package:fun_app_landing_page/presentation/core/theme/app_text_styles.dart';
 import 'package:fun_app_landing_page/presentation/core/widgets/viewport_footer_scroll_view.dart';
 import 'package:fun_app_landing_page/presentation/landing/navigation/landing_section_target.dart';
+import 'package:fun_app_landing_page/presentation/landing/navigation/routed_landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/footer/landing_footer.dart';
-import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/legal/widgets/legal_document_links.dart';
-import 'package:fun_app_landing_page/presentation/user_sign_up/models/user_sign_up.dart';
-import 'package:fun_app_landing_page/presentation/user_sign_up/utils/open_user_sign_up_experience.dart';
 import 'package:markdown/markdown.dart' as markdown;
 
 /// Shared branded page for one independently published legal document.
@@ -152,23 +150,7 @@ final class _LegalDocumentPageState extends State<LegalDocumentPage>
           body: SafeArea(
             child: Column(
               children: [
-                LandingHeader(
-                  onLogoSelected: () =>
-                      openLandingSection(LandingSectionTarget.ourBelief),
-                  onOurBeliefSelected: () =>
-                      openLandingSection(LandingSectionTarget.ourBelief),
-                  onMembershipSelected: () =>
-                      openLandingSection(LandingSectionTarget.membership),
-                  onFoundingFriendsSelected: () => openLandingSection(
-                    LandingSectionTarget.foundingFriends,
-                  ),
-                  onVenuesSelected: () =>
-                      openLandingSection(LandingSectionTarget.venues),
-                  onContactSelected: () => openUserSignUpExperience(
-                    context,
-                    UserSignUpExperience.hereAndNow,
-                  ),
-                ),
+                const RoutedLandingHeader(),
                 Expanded(
                   child: ViewportFooterScrollView(
                     scrollKey: const Key('legalDocumentScrollView'),

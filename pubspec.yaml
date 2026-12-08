@@ -47,6 +47,7 @@ flutter:
     - assets/landing/founding_member/
     - assets/landing/founding_friends/
     - assets/landing/footer/
+    - assets/landing/groups/
     - assets/landing/header/
     - assets/landing/hero/
     - assets/landing/membership/

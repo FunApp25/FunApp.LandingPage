@@ -72,3 +72,15 @@ These rules apply repository-wide. More specific nested `AGENTS.md` files may ad
 - For documentation-only changes, proofread all affected documents and run `git diff --check`.
 - Keep `README.md`, `AGENTS.md`, and `SPECIFICATIONS.md` aligned with implementation status. Never describe intended behavior as already implemented.
 - For runtime/layout debugging, reason from code, tests, and errors first. Do not claim Flutter DevTools evidence without a live runtime/DTD connection; if runtime evidence is needed, tell the developer exactly what to inspect in DevTools.
+
+## When asked to commit:
+
+- review staged changes first
+- use a concise, specific, past-tense summary
+- avoid vague messages such as `updates`, `misc`, or `various fixes`
+- split unrelated changes into separate commits when practical
+- write concise bullet points to specify details when a longer body is needed
+- never include `Co-authored-by` trailers or equivalent co-author attribution
+  in commit messages, regardless of the contributor, AI model, provider or
+  coding agent; this applies to both suggested commit messages and commits
+  created by coding agents

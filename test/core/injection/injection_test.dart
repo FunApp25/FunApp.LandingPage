@@ -14,6 +14,8 @@ import 'package:fun_app_landing_page/data/founding_friend_payment/data_sources/f
 import 'package:fun_app_landing_page/data/founding_friend_payment/data_sources/worker_founding_friend_payment_data_source.dart';
 import 'package:fun_app_landing_page/data/founding_friend_payment/deferred_founding_friend_payment_repository.dart';
 import 'package:fun_app_landing_page/data/founding_friend_payment/founding_friend_payment_repository.dart';
+import 'package:fun_app_landing_page/data/group_registration/deferred_group_registration_repository.dart';
+import 'package:fun_app_landing_page/data/group_registration/group_registration_repository.dart';
 import 'package:fun_app_landing_page/data/user_registration/data_sources/hubspot_user_registration_data_source.dart';
 import 'package:fun_app_landing_page/data/user_registration/data_sources/user_registration_data_source_interface.dart';
 import 'package:fun_app_landing_page/data/user_registration/data_sources/worker_user_registration_data_source.dart';
@@ -31,6 +33,7 @@ import 'package:fun_app_landing_page/domain/core/value_objects/non_empty_single_
 import 'package:fun_app_landing_page/domain/core/value_objects/personal_name.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/website.dart';
 import 'package:fun_app_landing_page/domain/founding_friend_payment/founding_friend_payment_repository_interface.dart';
+import 'package:fun_app_landing_page/domain/group_registration/group_registration_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/user_registration/founding_friend_registration_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/user_registration/here_and_now_registration_repository_interface.dart';
 import 'package:fun_app_landing_page/domain/venue/entities/venue_lead.dart';
@@ -75,6 +78,39 @@ void main() {
     );
     await getIt<HereAndNowRegistrationFormBloc>().close();
     await getIt<FoundingFriendRegistrationFormBloc>().close();
+  });
+
+  test('development defaults the group repository to fail closed', () {
+    configureDependencies(AppEnvironment.development);
+
+    expect(
+      getIt<GroupRegistrationRepositoryInterface>(),
+      isA<DeferredGroupRegistrationRepository>(),
+    );
+  });
+
+  test('local worker and staging wire the Worker-backed group repository', () {
+    configureDependencies(
+      AppEnvironment.development,
+      developmentRegistrationTransport:
+          DevelopmentRegistrationTransport.localWorker,
+      developmentWorkerConfig: LocalRegistrationWorkerConfig(
+        baseUrl: 'http://localhost:8787',
+      ),
+    );
+    expect(
+      getIt<GroupRegistrationRepositoryInterface>(),
+      isA<GroupRegistrationRepository>(),
+    );
+  });
+
+  test('staging wires the Worker-backed group repository', () {
+    configureDependencies(AppEnvironment.staging);
+
+    expect(
+      getIt<GroupRegistrationRepositoryInterface>(),
+      isA<GroupRegistrationRepository>(),
+    );
   });
 
   test(

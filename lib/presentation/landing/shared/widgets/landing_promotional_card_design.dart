@@ -42,6 +42,21 @@ enum LandingPromotionalCardDesign {
     wideContentWidth: 426,
     wideContentInset: 140,
     wideArtworkTop: 17,
+  ),
+
+  /// Groups promotional-card tokens (Figma node 3743:1988).
+  groups(
+    semanticId: 'groupsCard',
+    backgroundColor: AppColors.orangeAccent,
+    foregroundColor: AppColors.lightForeground,
+    ctaAppearance: LandingCtaAppearance.brandBeige,
+    imageAsset: AppAssets.groupsGroup,
+    artworkSide: LandingPromotionalArtworkSide.trailing,
+    intrinsicArtworkSize: Size(673, 410),
+    wideHeight: 444,
+    wideContentWidth: 436,
+    wideContentInset: 128,
+    wideArtworkTop: 17,
   );
 
   const LandingPromotionalCardDesign({

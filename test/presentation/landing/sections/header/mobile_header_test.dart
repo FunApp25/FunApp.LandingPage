@@ -10,6 +10,7 @@ import 'package:fun_app_landing_page/presentation/core/utils/app_assets.dart';
 import 'package:fun_app_landing_page/presentation/core/widgets/branding/fun_app_logo.dart';
 import 'package:fun_app_landing_page/presentation/landing/pages/landing_page.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_friends/founding_friends_section.dart';
+import 'package:fun_app_landing_page/presentation/landing/sections/groups/groups_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_mobile_menu.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/mobile_menu_control.dart';
@@ -672,6 +673,7 @@ void main() {
       MembershipSection,
       FoundingFriendsSection,
       VenueSection,
+      GroupsSection,
     ];
 
     for (var index = 0; index < targets.length; index++) {
@@ -815,6 +817,7 @@ Future<void> _pumpHeader(
               onMembershipSelected: () {},
               onFoundingFriendsSelected: () {},
               onVenuesSelected: () {},
+              onGroupsSelected: () {},
             ),
             Expanded(
               child: SingleChildScrollView(

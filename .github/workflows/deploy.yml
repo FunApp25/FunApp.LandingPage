@@ -14,6 +14,10 @@ on:
         description: Authorize Founding Friend submissions for this release
         type: boolean
         default: false
+      authorize_society_submissions:
+        description: Authorize group and society registrations for this release
+        type: boolean
+        default: false
       authorize_payment_creation:
         description: Authorize live Checkout creation for this release
         type: boolean
@@ -98,6 +102,9 @@ jobs:
       - name: Install locked deployment tools
         run: npm ci --prefix tool/staging-wrangler
 
+      - name: Install registration Worker runtime dependencies
+        run: npm ci --omit=dev --prefix cloudflare/venue-interest-worker
+
       - name: Preflight, upload, and deploy both existing production Workers
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -107,11 +114,14 @@ jobs:
           HUBSPOT_FORM_GUID: ${{ vars.HUBSPOT_FORM_GUID }}
           HUBSPOT_HERE_AND_NOW_FORM_GUID: ${{ vars.HUBSPOT_HERE_AND_NOW_FORM_GUID }}
           HUBSPOT_FOUNDING_FRIEND_FORM_GUID: ${{ vars.HUBSPOT_FOUNDING_FRIEND_FORM_GUID }}
+          HUBSPOT_SOCIETY_FORM_GUID: ${{ vars.HUBSPOT_SOCIETY_FORM_GUID }}
           HERE_AND_NOW_SUBMISSIONS_ENABLED: ${{ vars.HERE_AND_NOW_SUBMISSIONS_ENABLED }}
           FOUNDING_FRIEND_SUBMISSIONS_ENABLED: ${{ vars.FOUNDING_FRIEND_SUBMISSIONS_ENABLED }}
+          SOCIETY_SUBMISSIONS_ENABLED: ${{ vars.SOCIETY_SUBMISSIONS_ENABLED }}
           PAYMENT_CREATION_ENABLED: ${{ vars.PAYMENT_CREATION_ENABLED }}
           AUTHORIZE_HERE_AND_NOW_SUBMISSIONS: ${{ inputs.authorize_here_and_now_submissions }}
           AUTHORIZE_FOUNDING_FRIEND_SUBMISSIONS: ${{ inputs.authorize_founding_friend_submissions }}
+          AUTHORIZE_SOCIETY_SUBMISSIONS: ${{ inputs.authorize_society_submissions }}
           AUTHORIZE_PAYMENT_CREATION: ${{ inputs.authorize_payment_creation }}
           STRIPE_PRICE_ID: ${{ vars.STRIPE_PRICE_ID }}
           STRIPE_EXPECTED_LIVEMODE: ${{ vars.STRIPE_EXPECTED_LIVEMODE }}
@@ -119,6 +129,7 @@ jobs:
           PUBLIC_APP_ORIGIN: ${{ vars.PUBLIC_APP_ORIGIN }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           PURCHASE_REFERENCE_SECRET: ${{ secrets.PURCHASE_REFERENCE_SECRET }}
+          GROUPS_HMAC_SECRET: ${{ secrets.GROUPS_HMAC_SECRET }}
         run: node tool/deploy_production_workers.mjs
 
   pages:

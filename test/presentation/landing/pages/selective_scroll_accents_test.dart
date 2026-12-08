@@ -58,11 +58,12 @@ void main() {
   ) async {
     await _pumpLandingPage(tester);
 
-    expect(find.byType(LandingScrollReveal), findsNWidgets(4));
+    expect(find.byType(LandingScrollReveal), findsNWidgets(5));
     expect(find.byKey(const Key('researchStatsReveal')), findsOneWidget);
     expect(find.byKey(const Key('membershipCardsReveal')), findsOneWidget);
     expect(find.byKey(const Key('foundingFriendsReveal')), findsOneWidget);
     expect(find.byKey(const Key('venueCardReveal')), findsOneWidget);
+    expect(find.byKey(const Key('groupsCardReveal')), findsOneWidget);
   });
 
   testWidgets('Research cards rise and fade once with a restrained stagger', (
@@ -316,10 +317,22 @@ void main() {
       _translation(tester, 'venueCardRevealTransform'),
       const Offset(-20, 0),
     );
+    expect(_opacity(tester, 'groupsCardRevealOpacity'), 0.2);
+    expect(
+      _translation(tester, 'groupsCardRevealTransform'),
+      const Offset(20, 0),
+    );
     expect(
       find.descendant(
         of: find.byKey(const Key('venueCardReveal')),
         matching: find.byKey(const Key('venueIntroductionBounds')),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('groupsCardReveal')),
+        matching: find.byKey(const Key('groupsIntroductionBounds')),
       ),
       findsNothing,
     );
@@ -334,6 +347,11 @@ void main() {
         revealKey: 'venueCardReveal',
         opacityKey: 'venueCardRevealOpacity',
         transformKey: 'venueCardRevealTransform',
+      ),
+      (
+        revealKey: 'groupsCardReveal',
+        opacityKey: 'groupsCardRevealOpacity',
+        transformKey: 'groupsCardRevealTransform',
       ),
     ]) {
       final reveal = find.byKey(Key(example.revealKey));
@@ -367,6 +385,10 @@ void main() {
       _translation(tester, 'venueCardRevealTransform'),
       const Offset(-12, 0),
     );
+    expect(
+      _translation(tester, 'groupsCardRevealTransform'),
+      const Offset(12, 0),
+    );
   });
 
   testWidgets('reduced motion renders every reveal in its final state', (
@@ -383,6 +405,8 @@ void main() {
     );
     expect(_opacity(tester, 'venueCardRevealOpacity'), 1);
     expect(_translation(tester, 'venueCardRevealTransform'), Offset.zero);
+    expect(_opacity(tester, 'groupsCardRevealOpacity'), 1);
+    expect(_translation(tester, 'groupsCardRevealTransform'), Offset.zero);
     expect(
       find.descendant(
         of: find.byType(LandingScrollReveal),

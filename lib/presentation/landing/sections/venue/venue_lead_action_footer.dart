@@ -12,6 +12,10 @@ final class VenueLeadActionFooter extends StatefulWidget {
     required this.isSubmitting,
     required this.hasSubmissionFailure,
     required this.onSubmit,
+    this.keyPrefix = 'venueLead',
+    this.submitLabel,
+    this.failureMessage,
+    this.bookingBackgroundColor = AppColors.warmOrange,
     super.key,
   });
 
@@ -23,6 +27,18 @@ final class VenueLeadActionFooter extends StatefulWidget {
 
   /// Dispatches a form submission attempt.
   final VoidCallback onSubmit;
+
+  /// Prefix of the widget keys, so another form can reuse this footer.
+  final String keyPrefix;
+
+  /// Primary action label; defaults to the Venue waitlist label.
+  final String? submitLabel;
+
+  /// Failure copy; defaults to the Venue failure message.
+  final String? failureMessage;
+
+  /// Fill of the booking action; the Venue form keeps the brand orange.
+  final Color bookingBackgroundColor;
 
   @override
   State<VenueLeadActionFooter> createState() => _VenueLeadActionFooterState();
@@ -48,7 +64,7 @@ final class _VenueLeadActionFooterState extends State<VenueLeadActionFooter> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Column(
-      key: const Key('venueLeadActionFooter'),
+      key: Key('${widget.keyPrefix}ActionFooter'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -56,12 +72,12 @@ final class _VenueLeadActionFooterState extends State<VenueLeadActionFooter> {
         if (widget.hasSubmissionFailure)
           _errorMessage(
             context,
-            l10n.venueLeadSubmissionFailure,
-            key: const Key('venueLeadSubmissionFailure'),
+            widget.failureMessage ?? l10n.venueLeadSubmissionFailure,
+            key: Key('${widget.keyPrefix}SubmissionFailure'),
           ),
         if (widget.isSubmitting)
           Semantics(
-            key: const Key('venueLeadSubmissionProgress'),
+            key: Key('${widget.keyPrefix}SubmissionProgress'),
             container: true,
             liveRegion: true,
             label: l10n.venueLeadSubmitting,
@@ -75,17 +91,18 @@ final class _VenueLeadActionFooterState extends State<VenueLeadActionFooter> {
         LayoutBuilder(
           builder: (context, constraints) {
             final booking = BrandedFormActionButton(
-              buttonKey: const Key('venueLeadBookingButton'),
-              arrowKey: const Key('venueLeadBookingArrow'),
+              buttonKey: Key('${widget.keyPrefix}BookingButton'),
+              arrowKey: Key('${widget.keyPrefix}BookingArrow'),
               label: l10n.venueLeadBookCall,
+              backgroundColor: widget.bookingBackgroundColor,
               foregroundColor: AppColors.warmCharcoal,
               expand: true,
               onPressed: _bookCall,
             );
             final waitlist = BrandedFormActionButton(
-              buttonKey: const Key('venueLeadSubmitButton'),
-              arrowKey: const Key('venueLeadSubmitArrow'),
-              label: l10n.venueLeadJoinWaitlist,
+              buttonKey: Key('${widget.keyPrefix}SubmitButton'),
+              arrowKey: Key('${widget.keyPrefix}SubmitArrow'),
+              label: widget.submitLabel ?? l10n.venueLeadJoinWaitlist,
               backgroundColor: AppColors.blueMain,
               disabledBackgroundColor: AppColors.blueMain.withValues(
                 alpha: 0.45,

@@ -5,13 +5,16 @@ import 'package:fun_app_landing_page/presentation/landing/shared/widgets/landing
 import 'package:fun_app_landing_page/presentation/landing/shared/widgets/landing_promotional_card_design.dart';
 import 'package:fun_app_landing_page/presentation/landing/shared/widgets/landing_wide_promotional_card.dart';
 
-/// The two distinct promotional-card treatments in the landing design.
+/// The distinct promotional-card treatments in the landing design.
 enum LandingPromotionalCardVariant {
   /// Yellow Founding Friends card with artwork on the trailing side.
   foundingFriends,
 
   /// Charcoal venue card with artwork on the leading side.
   venue,
+
+  /// Orange-red groups card with artwork on the trailing side.
+  groups,
 }
 
 /// Shared responsive presentation for the two Figma promotional cards.
@@ -56,6 +59,7 @@ final class LandingPromotionalCard extends StatelessWidget {
     LandingPromotionalCardVariant.foundingFriends =>
       LandingPromotionalCardDesign.foundingFriends,
     LandingPromotionalCardVariant.venue => LandingPromotionalCardDesign.venue,
+    LandingPromotionalCardVariant.groups => LandingPromotionalCardDesign.groups,
   };
 
   @override

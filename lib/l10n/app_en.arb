@@ -24,6 +24,10 @@
   "@landingHeaderForVenues": {
     "description": "Venues visual navigation label in the landing-page header."
   },
+  "landingHeaderForGroups": "FOR GROUPS",
+  "@landingHeaderForGroups": {
+    "description": "Groups navigation label in the landing-page header; opens the group registration route."
+  },
   "landingHeaderQueueCta": "Join the fun",
   "@landingHeaderQueueCta": {
     "description": "Header call to action that opens the Here and Now sign-up route."
@@ -262,7 +266,7 @@
   "@landingHeroHeadlineEmphasis": {
     "description": "Italic emphasized ending of the hero headline."
   },
-  "landingHeroSupporting": "Fun App is going to work differently… very differently! A warm, welcoming, fun and respectful environment where users can meet others online or IRL, free of charge, in thousands of venues of all shapes, sizes and types around the country. Let us explain why change is needed.",
+  "landingHeroSupporting": "Fun App is going to work differently… very differently! A warm, welcoming, fun and respectful environment where users can meet others online or IRL, free of charge, in thousands of venues, clubs, groups and societies around the country. Let us explain why change is needed.",
   "@landingHeroSupporting": {
     "description": "Supporting paragraph beneath the hero headline."
   },
@@ -374,7 +378,7 @@
   "@landingConnectionHeading": {
     "description": "Heading for the alternative connection experience section."
   },
-  "landingConnectionBody": "You might be feeling lonely, you might have a jam-packed social life. Either way, making new friends, meeting new groups, joining new activities enriches life and makes it more enjoyable. So, what if the existing introductions app culture – where users are regarded as revenue – was replaced with the warm, welcoming, fun and respectful new world of introductions promised above. Where venues, clubs and groups of all types, shapes and sizes around the country welcome you in. Where users meet one another face-to-face, enjoy the future of socialising and make new friends. Sound fun?",
+  "landingConnectionBody": "You might be feeling lonely, you might have a jam-packed social life. Either way, making new friends, meeting new groups, joining new activities enriches life and makes it more enjoyable. So, what if the existing introductions app culture – where users are regarded as revenue – was replaced with the warm, welcoming, fun and respectful new world of introductions promised above. Where venues, clubs, groups and societies of all types, shapes and sizes around the country welcome you in. Where users meet one another face-to-face, enjoy the future of socialising and make new friends. Sound fun?",
   "@landingConnectionBody": {
     "description": "First explanatory paragraph in the alternative connection section."
   },
@@ -658,6 +662,38 @@
   "@landingVenueImageDescription": {
     "description": "Concise semantic description of the venue photograph."
   },
+  "landingGroupsHeadingLeading": "I Run a ",
+  "@landingGroupsHeadingLeading": {
+    "description": "Regular leading portion of the groups introduction heading."
+  },
+  "landingGroupsHeadingEmphasis": "Club, Group or Society",
+  "@landingGroupsHeadingEmphasis": {
+    "description": "Italic orange emphasis in the groups introduction heading."
+  },
+  "landingGroupsIntroductionFirst": "Uni societies, sports clubs, running crews, book clubs, community groups… groups of every shape and size will be at the heart of Fun App’s friendlier future.",
+  "@landingGroupsIntroductionFirst": {
+    "description": "First paragraph in the groups section introduction."
+  },
+  "landingGroupsIntroductionSecond": "Arrange and promote your socials, help new members find you and… enjoy discounts plus a warm welcome at food, drink and nightlife venues near you. All at ZERO cost.",
+  "@landingGroupsIntroductionSecond": {
+    "description": "Second paragraph in the groups section introduction."
+  },
+  "landingGroupsCardHeading": "I Run a Club, Group or Society",
+  "@landingGroupsCardHeading": {
+    "description": "Heading in the groups promotional card."
+  },
+  "landingGroupsCardSupporting": "How can Fun App help our events?",
+  "@landingGroupsCardSupporting": {
+    "description": "Supporting question in the groups promotional card."
+  },
+  "landingGroupsCta": "Register Your Group",
+  "@landingGroupsCta": {
+    "description": "CTA in the groups promotional card; opens the group registration route."
+  },
+  "landingGroupsImageDescription": "Three friends posing close together outdoors.",
+  "@landingGroupsImageDescription": {
+    "description": "Concise semantic description of the groups card photograph."
+  },
   "landingWelcomeEyebrow": "Welcome to Fun App",
   "@landingWelcomeEyebrow": {
     "description": "Eyebrow above the closing welcome statement."
@@ -689,6 +725,22 @@
   "landingFaqFreeAnswer2": "However, join early and get Here & Now membership free for six months from Fun App launch.",
   "@landingFaqFreeAnswer2": {
     "description": "Second paragraph answering whether Fun App is free."
+  },
+  "landingFaqGroupsEligibilityQuestion": "Can my club, group or society use Fun App?",
+  "@landingFaqGroupsEligibilityQuestion": {
+    "description": "FAQ question about whether clubs, groups and societies can use Fun App."
+  },
+  "landingFaqGroupsEligibilityAnswer": "Yes! Uni societies, sports clubs, hobby groups, community groups and more can arrange and promote their socials on Fun App, help new members find them and enjoy a warm welcome at partner venues.",
+  "@landingFaqGroupsEligibilityAnswer": {
+    "description": "Answer about group eligibility."
+  },
+  "landingFaqGroupsCostQuestion": "Does it cost our group anything?",
+  "@landingFaqGroupsCostQuestion": {
+    "description": "FAQ question about whether groups pay."
+  },
+  "landingFaqGroupsCostAnswer": "Nothing at all. Fun App is free for clubs, groups or societies, and members who join early get Here & Now membership free for six months from launch.",
+  "@landingFaqGroupsCostAnswer": {
+    "description": "Answer about group cost."
   },
   "landingFaqLifetimeQuestion": "Is a Lifetime subscription really lifetime?",
   "@landingFaqLifetimeQuestion": {
@@ -1161,5 +1213,135 @@
   "legalDocumentRetry": "Retry",
   "@legalDocumentRetry": {
     "description": "Button label for retrying a legal document load."
-  }
+  },
+  "groupPageEyebrow": "Fun App for clubs, groups & societies",
+  "@groupPageEyebrow": {"description": "Eyebrow above the group registration heading."},
+  "groupPageHeading": "Bring your group to Fun App",
+  "@groupPageHeading": {"description": "Heading of the group registration page."},
+  "groupPageHeadingEmphasis": "Fun App",
+  "@groupPageHeadingEmphasis": {"description": "Italic orange phrase at the end of the group registration heading; must appear verbatim in the heading."},
+  "groupPageIntro": "Fun App launches in the UK in February ’27. Register your club, group or society now and we'll help you arrange and promote your socials, reach new members and enjoy a warm welcome at food, drink and nightlife venues nearby. All at ZERO cost.",
+  "@groupPageIntro": {"description": "Introduction under the group registration heading."},
+  "groupPageIntroEmphasis": "ZERO",
+  "@groupPageIntroEmphasis": {"description": "Phrase in the group registration introduction rendered bold; must appear verbatim in it."},
+  "groupTypeLabel": "Type of group",
+  "@groupTypeLabel": {"description": "Required type-of-group label."},
+  "groupTypePlaceholder": "Select a type",
+  "@groupTypePlaceholder": {"description": "Placeholder of the unselected type-of-group dropdown."},
+  "groupNameLabel": "Group name",
+  "@groupNameLabel": {"description": "Required group-name label."},
+  "groupNamePlaceholder": "Your group's name",
+  "@groupNamePlaceholder": {"description": "Group-name input placeholder."},
+  "groupSchoolLabel": "University or school",
+  "@groupSchoolLabel": {"description": "Label of the school field, required only for a university society."},
+  "groupSchoolPlaceholder": "Where is your society based?",
+  "@groupSchoolPlaceholder": {"description": "School input placeholder."},
+  "groupCityLabel": "City or town",
+  "@groupCityLabel": {"description": "Optional city-or-town label."},
+  "groupCityPlaceholder": "Where is your group based?",
+  "@groupCityPlaceholder": {"description": "City input placeholder."},
+  "groupFirstNameLabel": "First name",
+  "@groupFirstNameLabel": {"description": "Required organiser first-name label."},
+  "groupLastNameLabel": "Last name",
+  "@groupLastNameLabel": {"description": "Required organiser last-name label."},
+  "groupRoleLabel": "Your role in the group",
+  "@groupRoleLabel": {"description": "Required organiser-role label."},
+  "groupRolePlaceholder": "e.g. President, Captain, Organiser",
+  "@groupRolePlaceholder": {"description": "Organiser-role input placeholder."},
+  "groupMembershipLabel": "Approximate membership",
+  "@groupMembershipLabel": {"description": "Optional approximate-membership label."},
+  "groupMembershipPlaceholder": "Select a range",
+  "@groupMembershipPlaceholder": {"description": "Placeholder of the unselected membership dropdown."},
+  "groupMembershipUnder25": "Under 25",
+  "@groupMembershipUnder25": {"description": "Membership option: fewer than 25."},
+  "groupMembership25To100": "25 to 100",
+  "@groupMembership25To100": {"description": "Membership option: 25 to 100."},
+  "groupMembership100To300": "100 to 300",
+  "@groupMembership100To300": {"description": "Membership option: 100 to 300."},
+  "groupMembership300Plus": "300 or more",
+  "@groupMembership300Plus": {"description": "Membership option: more than 300."},
+  "groupIntendedUsesLabel": "What would you like Fun App for?",
+  "@groupIntendedUsesLabel": {"description": "Legend of the optional multiple-choice intended-uses group."},
+  "groupUseRunEvents": "Run events",
+  "@groupUseRunEvents": {"description": "Intended use: run events."},
+  "groupUseFindMembers": "Find new members",
+  "@groupUseFindMembers": {"description": "Intended use: find new members."},
+  "groupUsePromoteSocials": "Promote our socials",
+  "@groupUsePromoteSocials": {"description": "Intended use: promote socials."},
+  "groupUseVenueDiscounts": "Get venue discounts",
+  "@groupUseVenueDiscounts": {"description": "Intended use: venue discounts."},
+  "groupTypeUniversitySociety": "University society",
+  "@groupTypeUniversitySociety": {"description": "Group type option."},
+  "groupTypeSportsClub": "Sports club",
+  "@groupTypeSportsClub": {"description": "Group type option."},
+  "groupTypeFitnessGroup": "Fitness group",
+  "@groupTypeFitnessGroup": {"description": "Group type option."},
+  "groupTypeHobbyClub": "Hobby club",
+  "@groupTypeHobbyClub": {"description": "Group type option."},
+  "groupTypeCommunityGroup": "Community group",
+  "@groupTypeCommunityGroup": {"description": "Group type option."},
+  "groupTypeVolunteeringGroup": "Volunteering group",
+  "@groupTypeVolunteeringGroup": {"description": "Group type option."},
+  "groupTypeFaithOrCulturalGroup": "Faith or cultural group",
+  "@groupTypeFaithOrCulturalGroup": {"description": "Group type option."},
+  "groupTypeSocialGroup": "Social group",
+  "@groupTypeSocialGroup": {"description": "Group type option."},
+  "groupTypeOther": "Other",
+  "@groupTypeOther": {"description": "Group type option."},
+  "groupSubmit": "Register your group",
+  "@groupSubmit": {"description": "Action label of the group registration form."},
+  "groupNameNotAllowed": "That name can't be used. Please choose a different group name.",
+  "@groupNameNotAllowed": {"description": "Field error when server-side moderation refuses the group name."},
+  "groupSubmissionRejected": "Some details weren't accepted. Please check the form and try again.",
+  "@groupSubmissionRejected": {"description": "Failure shown when the service rejects the submitted values."},
+  "groupSubmissionConflict": "This registration was already sent with different details. Please reload the page and try again.",
+  "@groupSubmissionConflict": {"description": "Failure shown when the submission was already sent with different details."},
+  "groupSubmissionRateLimited": "Too many attempts. Please wait a moment and try again.",
+  "@groupSubmissionRateLimited": {"description": "Failure shown when the service rate-limits the request."},
+  "groupSubmissionFailure": "We couldn't register your group right now. Please try again.",
+  "@groupSubmissionFailure": {"description": "Failure shown when the service is unavailable or the outcome is unknown. Retrying is safe."},
+  "groupSuccessHeading": "Thank you, you're on the list!",
+  "@groupSuccessHeading": {"description": "Heading after a confirmed group registration; ends with the emphasis phrase."},
+  "groupSuccessHeadingEmphasis": "you're on the list!",
+  "@groupSuccessHeadingEmphasis": {"description": "Italic phrase at the end of the confirmed group heading."},
+  "groupSuccessBody": "We'll be in touch shortly. In the meantime, invite your members to join Fun App for free with your group's own link.",
+  "@groupSuccessBody": {"description": "Body after a confirmed group registration."},
+  "groupSuccessShareHelper": "Share it in your group chat, newsletter or socials. Members who join through it are linked to your group.",
+  "@groupSuccessShareHelper": {"description": "Helper under the group invitation link explaining how to share it."},
+  "groupSuccessPendingHeading": "Your invitation link is ready",
+  "@groupSuccessPendingHeading": {"description": "Heading when the group and invitation link exist but delivery of the organiser's details to the team is unconfirmed; ends with the emphasis phrase. Must not claim the registration was received."},
+  "groupSuccessPendingHeadingEmphasis": "ready",
+  "@groupSuccessPendingHeadingEmphasis": {"description": "Italic phrase at the end of the pending group heading."},
+  "groupSuccessPendingBody": "Your group's invitation link has been created and already works, so you can share it now. We haven't been able to confirm that your details reached our team, so please email us at the address below, mentioning your group's name, and we'll make sure we have them.",
+  "@groupSuccessPendingBody": {"description": "Body when the group and link exist but the organiser's details are not confirmed as received. Must not claim receipt and must ask the organiser to email the team."},
+  "groupInvitationLinkLabel": "Your group's invitation link",
+  "@groupInvitationLinkLabel": {"description": "Label above the shareable group invitation link."},
+  "groupInvitationCopy": "Copy your members' link",
+  "@groupInvitationCopy": {"description": "Action label that copies the invitation link."},
+  "groupInvitationCopied": "Link copied!",
+  "@groupInvitationCopied": {"description": "Accessible confirmation that the invitation link was copied."},
+  "groupInvitationCopyFailed": "We couldn't copy the link. Select it and copy it manually.",
+  "@groupInvitationCopyFailed": {"description": "Message shown when automatic copying is unavailable."},
+  "groupSuccessNamePending": "Your group's name will appear on invitations once our team has approved it. The link works now.",
+  "@groupSuccessNamePending": {"description": "Note that an unreviewed group name is not yet public while the link already works."},
+  "groupInvitationChecking": "Checking your group invitation…",
+  "@groupInvitationChecking": {"description": "Status while a group invitation link is being checked on the Here & Now form."},
+  "groupInvitationNamed": "Joining with {groupName}",
+  "@groupInvitationNamed": {"description": "Shown on the Here & Now form when the invited group has an approved public name.", "placeholders": {"groupName": {"type": "String"}}},
+  "groupInvitationGeneric": "You're joining through a group invitation",
+  "@groupInvitationGeneric": {"description": "Shown on the Here & Now form for a valid invitation whose group name is not yet public."},
+  "groupInvitationRemove": "Remove",
+  "@groupInvitationRemove": {"description": "Visible label of the control that removes the group invitation."},
+  "groupInvitationRemoveSemantics": "Remove group invitation",
+  "@groupInvitationRemoveSemantics": {"description": "Accessible label of the control that removes the group invitation."},
+  "groupInvitationRemoved": "Group invitation removed. You're signing up without a group.",
+  "@groupInvitationRemoved": {"description": "Announcement after the member removes the group invitation."},
+  "groupInvitationInvalid": "This invitation link isn't valid, so you'll sign up without a group.",
+  "@groupInvitationInvalid": {"description": "Shown when the invitation link is not valid; ordinary sign-up continues."},
+  "groupInvitationUnavailable": "We couldn't check your invitation right now. If you sign up now, it won't be linked to a group.",
+  "@groupInvitationUnavailable": {"description": "Shown when the invitation check failed transiently; the registration will not be linked."},
+  "groupInvitationRetry": "Try again",
+  "@groupInvitationRetry": {"description": "Action label that retries the invitation check."},
+  "groupSuccessRegisterAnother": "Register another group",
+  "@groupSuccessRegisterAnother": {"description": "Action on the thank-you page that starts a new group registration."}
 }

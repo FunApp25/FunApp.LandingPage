@@ -246,7 +246,7 @@ void main() {
     final workflow = File('.github/workflows/pr_checks.yml').readAsStringSync();
     final quality = workflow.split('\n  quality:\n').last;
     const stepName =
-        '      - name: Test browser payment storage, country '
+        '      - name: Test browser payment and invitation storage, country '
         'ordering, and links\n';
     expect(quality, contains(stepName));
     final browserStep = quality
@@ -260,6 +260,13 @@ void main() {
       contains(
         'test/data/founding_friend_payment/'
         'session_pending_founding_friend_payment_store_web_test.dart',
+      ),
+    );
+    expect(
+      browserStep,
+      contains(
+        'test/data/group_registration/'
+        'session_issued_group_invitation_store_web_test.dart',
       ),
     );
     expect(

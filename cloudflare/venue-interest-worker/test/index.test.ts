@@ -207,11 +207,11 @@ describe('POST /api/venue-interest', () => {
         { name: 'if_chain__number_of_venues', value: '4' },
         { name: 'your_venue_s_capacity', value: '850' },
         { name: 'website', value: 'venue.test' },
-        { name: 'first_name', value: 'Test' },
-        { name: 'last_name', value: 'Contact' },
+        { name: 'firstname', value: 'Test' },
+        { name: 'lastname', value: 'Contact' },
         { name: 'role', value: 'Venue manager' },
         { name: 'email', value: 'contact@venue.test' },
-        { name: 'phone_number', value: '0034123456789' },
+        { name: 'mobilephone', value: '0034123456789' },
       ],
     });
   });
@@ -228,8 +228,8 @@ describe('POST /api/venue-interest', () => {
       fields: [
         { name: 'your_venue_s_name', value: 'Synthetic Venue' },
         { name: 'website', value: 'venue.test' },
-        { name: 'first_name', value: 'Test' },
-        { name: 'last_name', value: 'Contact' },
+        { name: 'firstname', value: 'Test' },
+        { name: 'lastname', value: 'Contact' },
         { name: 'role', value: 'Venue manager' },
         { name: 'email', value: 'contact@venue.test' },
       ],
@@ -295,7 +295,7 @@ describe('POST /api/venue-interest', () => {
 
     expect(response.status).toBe(204);
     expect(JSON.parse(capturedBody).fields).toContainEqual({
-      name: 'phone_number',
+      name: 'mobilephone',
       value: '00123456789',
     });
     expect(JSON.parse(capturedBody).fields).toContainEqual({

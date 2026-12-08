@@ -12,6 +12,7 @@ import 'package:fun_app_landing_page/presentation/landing/sections/footer/landin
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_friends/founding_friends_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_member/founding_member_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_offer/founding_offer_section.dart';
+import 'package:fun_app_landing_page/presentation/landing/sections/groups/groups_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/hero/hero_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/membership/membership_section.dart';
@@ -49,6 +50,7 @@ final class _LandingPageState extends State<LandingPage> {
     debugLabel: 'landingFoundingFriendsSection',
   );
   final GlobalKey _venueKey = GlobalKey(debugLabel: 'landingVenueSection');
+  final GlobalKey _groupsKey = GlobalKey(debugLabel: 'landingGroupsSection');
   GlobalKey? _activeNavigationTarget;
   var _navigationRequest = 0;
 
@@ -151,6 +153,10 @@ final class _LandingPageState extends State<LandingPage> {
     unawaited(context.router.push(VenueRoute()));
   }
 
+  void _openGroupsPage() {
+    unawaited(context.router.push(GroupsRoute()));
+  }
+
   void _openHereAndNowPage() {
     openUserSignUpExperience(context, UserSignUpExperience.hereAndNow);
   }
@@ -164,6 +170,7 @@ final class _LandingPageState extends State<LandingPage> {
     LandingSectionTarget.membership => _membershipKey,
     LandingSectionTarget.foundingFriends => _foundingFriendsKey,
     LandingSectionTarget.venues => _venueKey,
+    LandingSectionTarget.groups => _groupsKey,
   };
 
   void _openPrivacyNotice() {
@@ -181,6 +188,7 @@ final class _LandingPageState extends State<LandingPage> {
             onMembershipSelected: () => _scrollTo(_membershipKey),
             onFoundingFriendsSelected: () => _scrollTo(_foundingFriendsKey),
             onVenuesSelected: () => _scrollTo(_venueKey),
+            onGroupsSelected: () => _scrollTo(_groupsKey),
             onContactSelected: _openHereAndNowPage,
           ),
           Expanded(
@@ -212,6 +220,10 @@ final class _LandingPageState extends State<LandingPage> {
                   VenueSection(
                     key: _venueKey,
                     onCtaPressed: _openVenuePage,
+                  ),
+                  GroupsSection(
+                    key: _groupsKey,
+                    onCtaPressed: _openGroupsPage,
                   ),
                   const WelcomeStatementSection(),
                   const FaqSection(),

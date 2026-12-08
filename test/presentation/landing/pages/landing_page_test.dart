@@ -16,6 +16,7 @@ import 'package:fun_app_landing_page/presentation/landing/sections/footer/landin
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_friends/founding_friends_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_member/founding_member_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_offer/founding_offer_section.dart';
+import 'package:fun_app_landing_page/presentation/landing/sections/groups/groups_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/hero/hero_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/membership/membership_section.dart';
@@ -48,12 +49,13 @@ void main() {
       FoundingMemberSection,
       FoundingFriendsSection,
       VenueSection,
+      GroupsSection,
       WelcomeStatementSection,
       FaqSection,
     ];
 
     expect(find.byType(LandingHeader), findsOneWidget);
-    expect(expectedSectionTypes, hasLength(11));
+    expect(expectedSectionTypes, hasLength(12));
     for (final type in expectedSectionTypes) {
       expect(find.byType(type), findsOneWidget);
     }
@@ -101,8 +103,8 @@ void main() {
       find.text(
         'Fun App is going to work differently… very differently! A warm, '
         'welcoming, fun and respectful environment where users can meet others '
-        'online or IRL, free of charge, in thousands of venues of all shapes, '
-        'sizes and types around the country. Let us explain why change is '
+        'online or IRL, free of charge, in thousands of venues, clubs, groups '
+        'and societies around the country. Let us explain why change is '
         'needed.',
       ),
       findsOneWidget,
@@ -228,6 +230,7 @@ void main() {
       MembershipSection,
       FoundingFriendsSection,
       VenueSection,
+      GroupsSection,
     ];
     const footerTargets = <Type>[
       HeroSection,
@@ -288,6 +291,38 @@ void main() {
     );
     expect(scrollController.offset, scrollController.position.minScrollExtent);
     _expectTargetBelowHeader(tester, HeroSection);
+  });
+
+  testWidgets('Groups navigation scrolls without opening the form', (
+    tester,
+  ) async {
+    await pumpLandingApp(tester);
+
+    await tester.tap(find.byKey(const Key('landingHeaderNavigationItem4')));
+    await tester.pumpAndSettle();
+
+    _expectTargetBelowHeader(tester, GroupsSection);
+    expect(find.byType(LandingPage), findsOneWidget);
+    expect(find.byKey(const Key('groupRegistrationPage')), findsNothing);
+
+    final cta = find.byKey(const Key('groupsCardCta'));
+    await tester.ensureVisible(cta);
+    await tester.tap(cta);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('groupRegistrationPage')), findsOneWidget);
+  });
+
+  testWidgets('Groups navigation respects reduced motion', (tester) async {
+    await _pumpLandingPage(tester, disableAnimations: true);
+
+    await tester.tap(find.byKey(const Key('landingHeaderNavigationItem4')));
+    await tester.pump();
+
+    expect(
+      _scrollController(tester).position.isScrollingNotifier.value,
+      isFalse,
+    );
+    _expectTargetBelowHeader(tester, GroupsSection);
   });
 
   testWidgets('aligned navigation does not start a scroll activity', (
@@ -472,7 +507,7 @@ void main() {
     await pumpLandingApp(tester);
 
     for (final entry in const [
-      (prefix: 'landingHeaderNavigationItem', count: 4),
+      (prefix: 'landingHeaderNavigationItem', count: 5),
       (prefix: 'footerNavigationItem', count: 4),
     ]) {
       for (var index = 0; index < entry.count; index++) {
@@ -693,6 +728,7 @@ void main() {
         (index: 1, type: MembershipSection),
         (index: 2, type: FoundingFriendsSection),
         (index: 3, type: VenueSection),
+        (index: 4, type: GroupsSection),
       ]) {
         await _moveToPageEnd(tester);
         if (size.width < LandingHeader.mobileUxBreakpoint) {
@@ -1017,16 +1053,12 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pumpLandingApp(tester);
 
-    expect(
-      tester.getSemantics(
-        find.byKey(const Key('heroHeadlineSemantics')),
-      ),
-      matchesSemantics(
-        label:
-            'Fun App started from a belief that creating connections should be '
-            'SO much better',
-        isHeader: true,
-      ),
+    expectHeaderSemantics(
+      tester,
+      const Key('heroHeadlineSemantics'),
+      'Fun App started from a belief that creating connections should be '
+      'SO much better',
+      headingLevel: 1,
     );
     final imageSemantics = tester
         .getSemantics(find.byKey(const Key('heroImageSemantics')))

@@ -5,6 +5,7 @@ import 'package:fun_app_landing_page/domain/core/value_objects/age.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/email_address.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/non_empty_single_line_text.dart';
 import 'package:fun_app_landing_page/domain/core/value_objects/personal_name.dart';
+import 'package:fun_app_landing_page/domain/group_registration/referral_code.dart';
 
 part 'here_and_now_registration.freezed.dart';
 
@@ -20,6 +21,9 @@ abstract class HereAndNowRegistration with _$HereAndNowRegistration {
     required Option<NonEmptySingleLineText> gender,
     required Option<String> usageReason,
     required bool marketingConsent,
+
+    /// Group invitation retained by the member; absent for ordinary sign-ups.
+    @Default(None<ReferralCode>()) Option<ReferralCode> referralCode,
   }) = _HereAndNowRegistration;
 
   const HereAndNowRegistration._();
