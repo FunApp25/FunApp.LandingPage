@@ -26,6 +26,9 @@ enum LandingCtaAppearance {
 
   /// Yellow CTA used by the venue card.
   brandYellow,
+
+  /// Beige CTA used by the Groups card.
+  brandBeige,
 }
 
 /// Presents a landing-page CTA with optional approved interaction.
@@ -92,11 +95,13 @@ final class LandingCtaButton extends StatelessWidget {
         LandingCtaAppearance.brandOrange => AppColors.warmOrange,
         LandingCtaAppearance.brandBlue => AppColors.blueMain,
         LandingCtaAppearance.brandYellow => AppColors.yellowAccent,
+        LandingCtaAppearance.brandBeige => AppColors.beigeMain,
       };
       final foregroundColor = switch (appearance) {
         LandingCtaAppearance.brandOrange => AppColors.lightForeground,
         LandingCtaAppearance.brandBlue => AppColors.lightForeground,
         LandingCtaAppearance.brandYellow => AppColors.textPrimary,
+        LandingCtaAppearance.brandBeige => AppColors.textPrimary,
       };
       final useConstrainedProminentLayout =
           isProminent &&

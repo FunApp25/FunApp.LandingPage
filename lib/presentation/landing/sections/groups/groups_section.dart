@@ -26,6 +26,7 @@ final class GroupsSection extends StatelessWidget {
     cardSupporting: context.l10n.landingGroupsCardSupporting,
     ctaLabel: context.l10n.landingGroupsCta,
     imageSemanticLabel: context.l10n.landingGroupsImageDescription,
+    introductionEmphasis: context.l10n.groupPageIntroEmphasis,
     revealFromLeading: false,
     onCtaPressed: onCtaPressed,
   );

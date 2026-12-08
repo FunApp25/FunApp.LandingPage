@@ -381,8 +381,9 @@ Figma-spacing desktop header is used only when the measured localized labels
 fit; otherwise the established compact composition applies. Anchor positions derive from the rendered
 sections. The "I Run a Club, Group or Society" section shares the Venue
 section's introduction and promotional-card composition (`LandingPromotionSection`);
-its plum card reuses the venue photograph until dedicated artwork is supplied, and it
-is not a navigation anchor. Navigation duration scales with the current viewport-normalized
+its orange-red card (Figma node 3743:1971) uses the dedicated three-person
+`assets/landing/groups/` photograph, and it is the target of the header's For
+Groups item (the card CTA still opens `/groups`). Navigation duration scales with the current viewport-normalized
 distance and uses `easeInOutCubic`; a higher bounded duration gives long jumps
 enough time to accelerate, travel, and decelerate while nearby targets remain
 responsive.

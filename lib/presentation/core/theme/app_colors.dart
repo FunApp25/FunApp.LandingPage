@@ -20,6 +20,12 @@ abstract final class AppColors {
   /// Warm beige surface used throughout the current landing-page design.
   static const Color beigeAccent = Color(0xFFFAF0DD);
 
+  /// Orange-red surface used by the Groups promotional card.
+  static const Color orangeAccent = Color(0xFFCF462F);
+
+  /// Beige CTA fill used by the Groups promotional card.
+  static const Color beigeMain = Color(0xFFECE1CE);
+
   /// Bright yellow accent used by the current landing-page design.
   static const Color yellowAccent = Color(0xFFFFE66D);
 
