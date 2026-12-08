@@ -374,9 +374,9 @@ a 44px effective target and an explicit keyboard-focus outline; hover and focus
 treatments cover the complete padded control surface. The active header mapping
 is Our Belief to Hero, Membership to Membership, Founding Friends to Founding
 Friends, and For Venues to Venue. A fifth `FOR GROUPS` header and mobile-menu
-entry follows For Venues and navigates to the `/#/groups` route rather than a
-landing anchor (on the group form it scrolls to the top). It is not yet in the
-footer. Its non-English labels are unreviewed translations. The one-line
+entry follows For Venues and targets the landing Groups section like the other
+four items, from every route (it never opens the registration form). It is not
+yet in the footer. Its non-English labels are unreviewed translations. The one-line
 Figma-spacing desktop header is used only when the measured localized labels
 fit; otherwise the established compact composition applies. Anchor positions derive from the rendered
 sections. The "I Run a Club, Group or Society" section shares the Venue
@@ -405,7 +405,8 @@ Group") to `/#/groups`. A fresh
 `VenueLeadFormBloc` owns each Venue route lifecycle and submits through the
 established environment-selected venue repository/data-source graph. Shared
 header and footer navigation returns to `/` with a render-derived landing
-section target rather than trying to scroll keys that are absent on `/venues`.
+section target (non-landing pages share one `RoutedLandingHeader` that maps all
+five header items to `LandingSectionTarget`) rather than trying to scroll keys that are absent on `/venues`.
 The shared header and footer logos push a landing-page root entry with the
 requested rendered anchor. Routing uses `auto_route`, generated typed route
 classes, and `MaterialApp.router`; the landing-section target is a typed route

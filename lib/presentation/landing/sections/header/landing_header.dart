@@ -42,7 +42,7 @@ final class LandingHeader extends StatefulWidget {
   /// Scrolls to the venue section.
   final VoidCallback onVenuesSelected;
 
-  /// Opens the group registration route.
+  /// Scrolls to the Groups & Societies section.
   final VoidCallback onGroupsSelected;
 
   /// Opens the Here & Now queue-sign-up route.
