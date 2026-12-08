@@ -44,19 +44,18 @@ enum LandingPromotionalCardDesign {
     wideArtworkTop: 17,
   ),
 
-  /// Groups promotional-card tokens. Reuses the venue photograph until
-  /// dedicated groups artwork is supplied.
+  /// Groups promotional-card tokens (Figma node 3743:1988).
   groups(
     semanticId: 'groupsCard',
-    backgroundColor: AppColors.energeticPlum,
+    backgroundColor: AppColors.orangeAccent,
     foregroundColor: AppColors.lightForeground,
-    ctaAppearance: LandingCtaAppearance.brandYellow,
-    imageAsset: AppAssets.venueGroup,
+    ctaAppearance: LandingCtaAppearance.brandBeige,
+    imageAsset: AppAssets.groupsGroup,
     artworkSide: LandingPromotionalArtworkSide.trailing,
     intrinsicArtworkSize: Size(673, 410),
     wideHeight: 444,
-    wideContentWidth: 426,
-    wideContentInset: 140,
+    wideContentWidth: 436,
+    wideContentInset: 128,
     wideArtworkTop: 17,
   );
 

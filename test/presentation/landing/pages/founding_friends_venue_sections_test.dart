@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fun_app_landing_page/l10n/app_localizations.dart';
+import 'package:fun_app_landing_page/presentation/core/theme/app_colors.dart';
 import 'package:fun_app_landing_page/presentation/core/utils/app_assets.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/founding_friends/founding_friends_section.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/venue/venue_section.dart';
@@ -152,6 +153,108 @@ void main() {
       expect(asset, startsWith('assets/'));
       expect(asset, isNot(contains('figma.com')));
     }
+  });
+
+  testWidgets('Groups card uses its Figma orange card, beige CTA and artwork', (
+    tester,
+  ) async {
+    setTestSurface(tester, const Size(1440, 900));
+    await pumpLandingApp(tester);
+
+    _expectImageAsset(
+      tester,
+      const Key('groupsCardImage'),
+      AppAssets.groupsGroup,
+    );
+    expect(AppAssets.groupsGroup, isNot(AppAssets.venueGroup));
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('groupsCardCardClip')),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color,
+      const Color(0xFFCF462F),
+    );
+    final cta = find.byKey(const Key('groupsCardCta'));
+    final decoration =
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(of: cta, matching: find.byType(DecoratedBox))
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+    expect(decoration.color, const Color(0xFFECE1CE));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('groupsCardHeadingText'))).style,
+      isA<TextStyle>()
+          .having((s) => s.color, 'color', Colors.white)
+          .having((s) => s.fontSize, 'fontSize', 44)
+          .having((s) => s.height, 'height', 54 / 44),
+    );
+
+    final intro = tester.widget<Text>(
+      find.byKey(const Key('groupsIntroductionBody1')),
+    );
+    final zero = (intro.textSpan! as TextSpan).children!
+        .whereType<TextSpan>()
+        .singleWhere((span) => span.text == 'ZERO');
+    expect(zero.style!.fontWeight, FontWeight.w700);
+    expect(zero.style!.color, AppColors.warmCharcoal);
+    expect(
+      intro.textSpan!.toPlainText(),
+      endsWith('nightlife venues near you. All at ZERO cost.'),
+    );
+    expect((intro.textSpan! as TextSpan).children, hasLength(3));
+    expect(
+      (tester
+                  .widget<Text>(
+                    find.byKey(const Key('venueIntroductionBody1')),
+                  )
+                  .textSpan!
+              as TextSpan)
+          .children,
+      isNull,
+    );
+
+    // Venue and Founding Friends keep their own palettes and artwork.
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('venueCardCardClip')),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color,
+      AppColors.warmCharcoalAccent,
+    );
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('foundingFriendsCardClip')),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color,
+      AppColors.yellowAccent,
+    );
+    _expectImageAsset(
+      tester,
+      const Key('venueCardImage'),
+      AppAssets.venueGroup,
+    );
   });
 
   testWidgets('uses intentional wide, intermediate, and narrow cards', (
@@ -445,13 +548,18 @@ void main() {
     expectHeaderSemantics(
       tester,
       const Key('groupsCardHeadingSemantics'),
-      'I Run a Club, Group or Society…',
+      'I Run a Club, Group or Society',
     );
 
     _expectImageSemantics(
       tester,
       const Key('foundingFriendsImageSemantics'),
       'Two people posing closely together outdoors.',
+    );
+    _expectImageSemantics(
+      tester,
+      const Key('groupsCardImageSemantics'),
+      'Three friends posing close together outdoors.',
     );
     _expectImageSemantics(
       tester,
@@ -620,7 +728,9 @@ void _expectGroupsCardLayout(WidgetTester tester, String layout) {
   if (layout == 'Wide') {
     expect(cardRect.width, 1360);
     expect(artworkRect.size, const Size(673, 410));
-    expect(contentRect.left - cardRect.left, 140);
+    expect(contentRect.left - cardRect.left, 128);
+    expect(contentRect.width, 436);
+    expect(cardRect.height, 444);
     expect(cardRect.right - artworkRect.left, 644);
   }
 }

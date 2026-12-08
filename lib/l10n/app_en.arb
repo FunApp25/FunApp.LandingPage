@@ -678,7 +678,7 @@
   "@landingGroupsIntroductionSecond": {
     "description": "Second paragraph in the groups section introduction."
   },
-  "landingGroupsCardHeading": "I Run a Club, Group or Society…",
+  "landingGroupsCardHeading": "I Run a Club, Group or Society",
   "@landingGroupsCardHeading": {
     "description": "Heading in the groups promotional card."
   },
@@ -690,7 +690,7 @@
   "@landingGroupsCta": {
     "description": "CTA in the groups promotional card; opens the group registration route."
   },
-  "landingGroupsImageDescription": "Five people lying in a circle with their heads together.",
+  "landingGroupsImageDescription": "Three friends posing close together outdoors.",
   "@landingGroupsImageDescription": {
     "description": "Concise semantic description of the groups card photograph."
   },

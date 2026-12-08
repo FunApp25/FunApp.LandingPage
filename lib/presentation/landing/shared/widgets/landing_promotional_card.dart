@@ -13,7 +13,7 @@ enum LandingPromotionalCardVariant {
   /// Charcoal venue card with artwork on the leading side.
   venue,
 
-  /// Plum groups card with artwork on the trailing side.
+  /// Orange-red groups card with artwork on the trailing side.
   groups,
 }
 

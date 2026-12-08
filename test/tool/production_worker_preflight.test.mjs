@@ -314,6 +314,16 @@ function mockWrangler(calls, release, failAt) {
 }
 
 describe('production release', () => {
+  it('installs locked registration Worker runtime dependencies in the production workers job before deployment', () => {
+    const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
+    const job = workflow.slice(workflow.indexOf('\n  workers:'), workflow.indexOf('\n  pages:'));
+    const install = job.indexOf('run: npm ci --omit=dev --prefix cloudflare/venue-interest-worker');
+    assert.ok(install > 0, 'workers job must install registration Worker runtime dependencies');
+    assert.ok(install > job.indexOf('run: npm ci --prefix tool/staging-wrangler'));
+    assert.ok(install < job.indexOf('run: node tool/deploy_production_workers.mjs'));
+    assert.ok(statSync('cloudflare/venue-interest-worker/package-lock.json').isFile());
+  });
+
   it('requires both existing Worker identities and checks the deployed Venue alias and live Price', async () => {
     await preflightProductionRelease(allEnabled, providerFixture());
     await assert.rejects(preflightProductionRelease(allEnabled, providerFixture({

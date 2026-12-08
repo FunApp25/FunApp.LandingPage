@@ -24,6 +24,7 @@ final class LandingPromotionSection extends StatelessWidget {
     required this.ctaLabel,
     required this.imageSemanticLabel,
     required this.revealFromLeading,
+    this.introductionEmphasis,
     this.onCtaPressed,
     super.key,
   });
@@ -60,6 +61,9 @@ final class LandingPromotionSection extends StatelessWidget {
 
   /// Whether the card's scroll-entry reveal travels from the leading side.
   final bool revealFromLeading;
+
+  /// Phrase rendered bold at its first occurrence in the introduction, if any.
+  final String? introductionEmphasis;
 
   /// Opens the section's destination.
   final VoidCallback? onCtaPressed;
@@ -111,6 +115,7 @@ final class LandingPromotionSection extends StatelessWidget {
                     headingEmphasis: headingEmphasis,
                     headingTrailing: headingTrailing,
                     paragraphs: introductionParagraphs,
+                    emphasis: introductionEmphasis,
                     headingSize: headingSize,
                     headingLineHeight: headingLineHeight,
                   ),
@@ -168,6 +173,7 @@ final class _Introduction extends StatelessWidget {
     required this.headingEmphasis,
     required this.headingTrailing,
     required this.paragraphs,
+    required this.emphasis,
     required this.headingSize,
     required this.headingLineHeight,
   });
@@ -177,6 +183,7 @@ final class _Introduction extends StatelessWidget {
   final String headingEmphasis;
   final String headingTrailing;
   final List<String> paragraphs;
+  final String? emphasis;
   final double headingSize;
   final double headingLineHeight;
 
@@ -219,8 +226,8 @@ final class _Introduction extends StatelessWidget {
         ),
         for (var index = 0; index < paragraphs.length; index++) ...[
           const SizedBox(height: 12),
-          Text(
-            paragraphs[index],
+          Text.rich(
+            _paragraphSpan(paragraphs[index]),
             key: Key('${keyPrefix}IntroductionBody$index'),
             textAlign: TextAlign.center,
             style: LandingTextStyles.compactSectionBody,
@@ -229,4 +236,25 @@ final class _Introduction extends StatelessWidget {
       ],
     ),
   );
+
+  TextSpan _paragraphSpan(String text) {
+    final phrase = emphasis;
+    final start = phrase == null || phrase.isEmpty ? -1 : text.indexOf(phrase);
+
+    return start < 0
+        ? TextSpan(text: text)
+        : TextSpan(
+            children: [
+              TextSpan(text: text.substring(0, start)),
+              TextSpan(
+                text: phrase,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.warmCharcoal,
+                ),
+              ),
+              TextSpan(text: text.substring(start + phrase!.length)),
+            ],
+          );
+  }
 }

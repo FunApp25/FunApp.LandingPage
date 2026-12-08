@@ -8,6 +8,7 @@ abstract final class AppAssets {
   static const _landingFoundingMemberPath = 'assets/landing/founding_member';
   static const _landingFoundingFriendsPath = 'assets/landing/founding_friends';
   static const _landingFooterPath = 'assets/landing/footer';
+  static const _landingGroupsPath = 'assets/landing/groups';
   static const _landingHeaderPath = 'assets/landing/header';
   static const _landingHeroPath = 'assets/landing/hero';
   static const _landingMembershipPath = 'assets/landing/membership';
@@ -110,6 +111,9 @@ abstract final class AppAssets {
   /// Masked photograph used by the Founding Friends promotional card.
   static const String foundingFriendsGroup =
       '$_landingFoundingFriendsPath/founding_friends_group.webp';
+
+  /// Masked photograph used by the groups promotional card.
+  static const String groupsGroup = '$_landingGroupsPath/groups_group.webp';
 
   /// Masked photograph used by the venue promotional card.
   static const String venueGroup = '$_landingVenuesPath/venue_group.webp';
