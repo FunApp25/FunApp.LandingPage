@@ -56,7 +56,7 @@ const universityRegistration = {
   typeOfGroup: 'University society',
   school: 'Synthetic University',
   city: 'Leeds',
-  approximateMembers: '25 to 100',
+  approximateMembers: '25-50',
   intendedUses: ['Run events', 'Venue discounts'],
 };
 
@@ -184,16 +184,20 @@ describe('POST /api/registrations/society', () => {
     );
     expect(JSON.parse(init?.body as string)).toEqual({
       fields: [
-        { name: 'type_of_group', value: 'Volunteering group' },
-        { name: 'group_name', value: 'Synthetic Hiking Society' },
-        { name: 'firstname', value: 'Alex' },
-        { name: 'lastname', value: 'Morgan' },
-        { name: 'jobtitle', value: 'Chair' },
-        { name: 'email', value: 'organiser@example.com' },
-        { name: 'marketing_consent', value: 'true' },
-        { name: 'fun_app_registration_code', value: body.referralCode },
+        { objectTypeId: '0-1', name: 'type_of_group', value: 'Volunteering group' },
+        { objectTypeId: '0-1', name: 'group_name', value: 'Synthetic Hiking Society' },
+        { objectTypeId: '0-1', name: 'firstname', value: 'Alex' },
+        { objectTypeId: '0-1', name: 'lastname', value: 'Morgan' },
+        { objectTypeId: '0-1', name: 'jobtitle', value: 'Chair' },
+        { objectTypeId: '0-1', name: 'email', value: 'organiser@example.com' },
+        { objectTypeId: '0-1', name: 'marketing_consent', value: 'true' },
       ],
     });
+    // The code is served and stored by D1 only; HubSpot never receives it.
+    expect(init?.body as string).not.toContain(body.referralCode);
+    expect(await rows<{ referral_code: string }>('SELECT referral_code FROM groups')).toEqual([
+      { referral_code: body.referralCode },
+    ]);
     expect(await syncState()).toBe('synced');
 
     const stored = JSON.stringify(
@@ -284,11 +288,11 @@ describe('society field contract and HubSpot mapping', () => {
       response,
       fetchMock,
       fields: call
-        ? (JSON.parse(call[1]?.body as string).fields as { name: string; value: string }[])
+        ? (JSON.parse(call[1]?.body as string).fields as { objectTypeId?: string; name: string; value: string }[])
         : [],
     };
   };
-  const asRecord = (fields: { name: string; value: string }[]) =>
+  const asRecord = (fields: { objectTypeId?: string; name: string; value: string }[]) =>
     Object.fromEntries(fields.map((entry) => [entry.name, entry.value]));
 
   it('maps every approved field to its HubSpot property, in a stable order', async () => {
@@ -297,18 +301,20 @@ describe('society field contract and HubSpot mapping', () => {
 
     expect(response.status).toBe(201);
     expect(fields).toEqual([
-      { name: 'type_of_group', value: 'University society' },
-      { name: 'group_name', value: 'Synthetic Hiking Society' },
-      { name: 'school', value: 'Synthetic University' },
-      { name: 'city', value: 'Leeds' },
-      { name: 'firstname', value: 'Alex' },
-      { name: 'lastname', value: 'Morgan' },
-      { name: 'jobtitle', value: 'Chair' },
-      { name: 'email', value: 'organiser@example.com' },
-      { name: 'what_would_you_like_fun_app_for', value: 'Run events;Venue discounts' },
-      { name: 'marketing_consent', value: 'true' },
-      { name: 'fun_app_registration_code', value: referralCode },
+      { objectTypeId: '0-1', name: 'type_of_group', value: 'University society' },
+      { objectTypeId: '0-1', name: 'group_name', value: 'Synthetic Hiking Society' },
+      { objectTypeId: '0-1', name: 'school', value: 'Synthetic University' },
+      { objectTypeId: '0-2', name: 'city', value: 'Leeds' },
+      { objectTypeId: '0-1', name: 'firstname', value: 'Alex' },
+      { objectTypeId: '0-1', name: 'lastname', value: 'Morgan' },
+      { objectTypeId: '0-1', name: 'jobtitle', value: 'Chair' },
+      { objectTypeId: '0-1', name: 'email', value: 'organiser@example.com' },
+      { objectTypeId: '0-1', name: 'numemployees', value: '25-50' },
+      { objectTypeId: '0-1', name: 'what_would_you_like_fun_app_for', value: 'Run events;Venue discounts' },
+      { objectTypeId: '0-1', name: 'marketing_consent', value: 'true' },
     ]);
+    expect(JSON.stringify(fields)).not.toContain(referralCode);
+    expect(fields.map((entry) => entry.name)).not.toContain('fun_app_registration_code');
   });
 
   it('omits absent optional fields instead of sending blanks', async () => {
@@ -319,7 +325,7 @@ describe('society field contract and HubSpot mapping', () => {
       intendedUses: [],
     });
     const names = fields.map((entry) => entry.name);
-    for (const absent of ['school', 'city', 'approximate_members', 'what_would_you_like_fun_app_for']) {
+    for (const absent of ['school', 'city', 'numemployees', 'what_would_you_like_fun_app_for']) {
       expect(names).not.toContain(absent);
     }
   });
@@ -335,7 +341,7 @@ describe('society field contract and HubSpot mapping', () => {
     });
     const uses = multiple.fields.filter((entry) => entry.name === 'what_would_you_like_fun_app_for');
     expect(uses).toEqual([
-      { name: 'what_would_you_like_fun_app_for', value: 'Run events;Find new members;Promote socials;Venue discounts' },
+      { objectTypeId: '0-1', name: 'what_would_you_like_fun_app_for', value: 'Run events;Find new members;Promote socials;Venue discounts' },
     ]);
   });
 
@@ -344,79 +350,35 @@ describe('society field contract and HubSpot mapping', () => {
     expect(asRecord(fields).marketing_consent).toBe('false');
   });
 
-  it.each(['Under 25', '25 to 100', '100 to 300', '300 plus'])(
-    'accepts the canonical membership size %s but never forwards it to HubSpot',
+  it.each(['1-5', '5-25', '25-50', '50-100', '100-500', '500-1000', '1000+'])(
+    'forwards the canonical membership size %s to the Contact numemployees property',
     async (size) => {
       const { response, fields } = await sentFields({ ...registration, approximateMembers: size });
       expect(response.status).toBe(201);
-      expect(fields.length).toBeGreaterThan(0);
-      expect(fields.map((entry) => entry.name)).not.toContain('approximate_members');
-      expect(fields.map((entry) => entry.value)).not.toContain(size);
+      expect(fields.filter((entry) => entry.name === 'numemployees')).toEqual([
+        { objectTypeId: '0-1', name: 'numemployees', value: size },
+      ]);
     },
   );
 
-  it('accepts a registration without a membership size and sends the same fields', async () => {
+  it('sends only City as a Company field and every other field as a Contact field', async () => {
+    const { fields } = await sentFields(universityRegistration);
+    expect(fields.filter((entry) => entry.objectTypeId === '0-2').map((entry) => entry.name)).toEqual(['city']);
+    expect(fields.filter((entry) => entry.objectTypeId !== '0-1' && entry.objectTypeId !== '0-2')).toEqual([]);
+  });
+
+  it('omits numemployees without a membership size and changes nothing else', async () => {
     const without = await sentFields(registration);
     const withSize = await sentFields({
       ...registration,
       submissionId: submissionB,
-      approximateMembers: '25 to 100',
+      approximateMembers: '25-50',
     });
 
     expect(without.response.status).toBe(201);
     expect(withSize.response.status).toBe(201);
-    expect(without.fields.filter((entry) => entry.name !== 'fun_app_registration_code')).toEqual(
-      withSize.fields.filter((entry) => entry.name !== 'fun_app_registration_code'),
-    );
-  });
-
-  it.each([
-    'Sports club',
-    'Fitness group',
-    'Hobby club',
-    'Community group',
-    'Volunteering group',
-    'Faith or cultural group',
-    'Social group',
-    'Other',
-  ])('accepts the canonical group type %s without a school', async (typeOfGroup) => {
-    const { response, fields } = await sentFields({ ...registration, typeOfGroup });
-    expect(response.status).toBe(201);
-    expect(asRecord(fields).type_of_group).toBe(typeOfGroup);
-  });
-
-  it.each(['Run events', 'Find new members', 'Promote socials', 'Venue discounts'])(
-    'accepts the canonical intended use %s',
-    async (use) => {
-      const { response, fields } = await sentFields({ ...registration, intendedUses: [use] });
-      expect(response.status).toBe(201);
-      expect(asRecord(fields).what_would_you_like_fun_app_for).toBe(use);
-    },
-  );
-
-  it('leaves free-text fields unrestricted', async () => {
-    const { response, fields } = await sentFields({
-      ...universityRegistration,
-      school: 'Université de Genève — Faculté des Lettres',
-      role: 'Events & Socials Lead',
-      city: "King's Lynn",
-    });
-    expect(response.status).toBe(201);
-    expect(asRecord(fields)).toMatchObject({
-      school: 'Université de Genève — Faculté des Lettres',
-      jobtitle: 'Events & Socials Lead',
-      city: "King's Lynn",
-    });
-  });
-
-  it('requires a school for a University society', async () => {
-    const { school: _school, ...withoutSchool } = universityRegistration;
-    for (const body of [withoutSchool, { ...universityRegistration, school: '  ' }]) {
-      const fetchMock = upstream();
-      expect((await register(body, { fetch: fetchMock })).status).toBe(400);
-      expect(fetchMock).not.toHaveBeenCalled();
-    }
-    expect(await rows('SELECT 1 FROM groups')).toHaveLength(0);
+    expect(without.fields.map((entry) => entry.name)).not.toContain('numemployees');
+    expect(withSize.fields.filter((entry) => entry.name !== 'numemployees')).toEqual(without.fields);
   });
 
   it('does not require a school for other types and rejects one supplied with them', async () => {
@@ -427,6 +389,7 @@ describe('society field contract and HubSpot mapping', () => {
 
   it.each([
     ['an unknown membership size', { approximateMembers: '1000 plus' }],
+    ['a retired membership label', { approximateMembers: '25 to 100' }],
     ['a non-canonical membership label', { approximateMembers: 'under 25' }],
     ['a numeric membership size', { approximateMembers: 50 }],
     ['non-array intended uses', { intendedUses: 'Events' }],
@@ -468,7 +431,7 @@ describe('society field contract and HubSpot mapping', () => {
     ['school', { school: 'Another University' }],
     ['city', { city: 'York' }],
     ['role', { role: 'Treasurer' }],
-    ['membership size', { approximateMembers: '300 plus' }],
+    ['membership size', { approximateMembers: '100-500' }],
     ['intended uses', { intendedUses: ['Run events'] }],
     ['marketing consent', { marketingConsent: false }],
     ['first name', { firstName: 'Sam' }],

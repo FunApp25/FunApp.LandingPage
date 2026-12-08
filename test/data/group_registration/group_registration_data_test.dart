@@ -47,7 +47,9 @@ void main() {
         final body = _request(
           validGroup(type: GroupType.universitySociety).copyWith(
             city: some(NonEmptySingleLineText('Leeds')),
-            approximateMembers: some(ApproximateMembership.threeHundredPlus),
+            approximateMembers: some(
+              ApproximateMembership.hundredToFiveHundred,
+            ),
             intendedUses: {
               GroupIntendedUse.venueDiscounts,
               GroupIntendedUse.runEvents,
@@ -66,7 +68,7 @@ void main() {
           'lastName': 'Morgan',
           'role': 'Chair',
           'email': 'organiser@example.com',
-          'approximateMembers': '300 plus',
+          'approximateMembers': '100-500',
           'intendedUses': ['Run events', 'Venue discounts'],
           'marketingConsent': true,
         });

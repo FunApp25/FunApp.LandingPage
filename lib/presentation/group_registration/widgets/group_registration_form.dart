@@ -124,16 +124,6 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
     GroupType.other => l10n.groupTypeOther,
   };
 
-  String _membershipLabel(
-    AppLocalizations l10n,
-    ApproximateMembership value,
-  ) => switch (value) {
-    ApproximateMembership.underTwentyFive => l10n.groupMembershipUnder25,
-    ApproximateMembership.twentyFiveToHundred => l10n.groupMembership25To100,
-    ApproximateMembership.hundredToThreeHundred => l10n.groupMembership100To300,
-    ApproximateMembership.threeHundredPlus => l10n.groupMembership300Plus,
-  };
-
   String _useLabel(AppLocalizations l10n, GroupIntendedUse use) =>
       switch (use) {
         GroupIntendedUse.runEvents => l10n.groupUseRunEvents,
@@ -291,7 +281,7 @@ final class _GroupRegistrationFormState extends State<GroupRegistrationForm> {
         value: registration.approximateMembers.toNullable(),
         options: [
           for (final value in ApproximateMembership.values)
-            (value: value, label: _membershipLabel(l10n, value)),
+            (value: value, label: value.value),
         ],
         optionKeys: {
           for (final value in ApproximateMembership.values)

@@ -316,7 +316,7 @@ void main() {
       await _enter(tester, 'City', 'Leeds');
       await _selectMembership(
         tester,
-        ApproximateMembership.hundredToThreeHundred,
+        ApproximateMembership.hundredToFiveHundred,
       );
       await _toggle(tester, 'groupUse-venueDiscounts');
       await _toggle(tester, 'groupUse-runEvents');
@@ -335,7 +335,7 @@ void main() {
       expect(registration.city.map((c) => c.getOrCrash()), some('Leeds'));
       expect(
         registration.approximateMembers,
-        some(ApproximateMembership.hundredToThreeHundred),
+        some(ApproximateMembership.hundredToFiveHundred),
       );
       expect(registration.intendedUses, {
         GroupIntendedUse.runEvents,
@@ -796,12 +796,34 @@ void main() {
   });
 
   group('optional membership', () {
+    testWidgets('offers exactly the seven HubSpot options', (tester) async {
+      setTestSurface(tester, _viewport);
+      await _pump(tester, '/groups');
+      final field = find.byKey(const Key('groupRegistrationMembershipField'));
+      await _reveal(tester, field);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+
+      for (final value in ApproximateMembership.values) {
+        final option = find.byKey(
+          Key('groupRegistrationMembership-${value.name}'),
+        );
+        expect(option, findsWidgets, reason: value.value);
+        expect(
+          find.descendant(of: option.last, matching: find.text(value.value)),
+          findsOneWidget,
+          reason: value.value,
+        );
+      }
+      expect(ApproximateMembership.values, hasLength(7));
+    });
+
     testWidgets('can be cleared after it was chosen', (tester) async {
       setTestSurface(tester, _viewport);
       final repository = FakeGroupRepository();
       await _pump(tester, '/groups', repository: repository);
       await _fillRequired(tester);
-      await _selectMembership(tester, ApproximateMembership.underTwentyFive);
+      await _selectMembership(tester, ApproximateMembership.oneToFive);
       await _clearMembership(tester);
       await _submit(tester);
 
@@ -1188,8 +1210,10 @@ Future<void> _selectMembership(
   await _reveal(tester, field);
   await tester.tap(field);
   await tester.pumpAndSettle();
-  await tester.tap(
-    find.byKey(Key('groupRegistrationMembership-${value.name}')).last,
+  await tester.tapAt(
+    tester.getCenter(
+      find.byKey(Key('groupRegistrationMembership-${value.name}')).last,
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -1198,6 +1222,9 @@ Future<void> _clearMembership(WidgetTester tester) async {
   final field = find.byKey(const Key('groupRegistrationMembershipField'));
   await _reveal(tester, field);
   await tester.tap(field);
+  await tester.pumpAndSettle();
+  // Seven options make the popup scrollable; scroll back to its first entry.
+  await tester.drag(find.byType(Scrollable).last, const Offset(0, 400));
   await tester.pumpAndSettle();
   await tester.tap(
     find.descendant(

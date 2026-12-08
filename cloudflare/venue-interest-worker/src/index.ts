@@ -128,12 +128,18 @@ const intendedUseValues = new Set([
   'Promote socials',
   'Venue discounts',
 ]);
+// Internal values of the HubSpot Contact property `numemployees`.
 const approximateMembersValues = new Set([
-  'Under 25',
-  '25 to 100',
-  '100 to 300',
-  '300 plus',
+  '1-5',
+  '5-25',
+  '25-50',
+  '50-100',
+  '100-500',
+  '500-1000',
+  '1000+',
 ]);
+const contactObjectTypeId = '0-1';
+const companyObjectTypeId = '0-2';
 const genderValues = new Set([
   'Man',
   'Woman',
@@ -187,6 +193,8 @@ interface UserRegistration {
 }
 
 interface HubSpotField {
+  /** Set only by the Group form, whose City is a Company property. */
+  objectTypeId?: string;
   name: string;
   value: string;
 }
@@ -588,8 +596,8 @@ async function handleGroupsRequest(
           dependencies.generateReferralCode ?? generateReferralCode,
         observe: (submissionId, event) =>
           logGroupSynchronization(submissionId, event, providerDetail, requestId),
-        submit: (referralCode) => {
-          const fields = societyToHubSpotFields(registration, referralCode);
+        submit: () => {
+          const fields = societyToHubSpotFields(registration);
           if (usesStagingMock) {
             return Promise.resolve('synced');
           } else if (usesMock) {
@@ -809,38 +817,42 @@ function optionalIntendedUses(body: Record<string, unknown>): string[] {
   }
 }
 
-function societyToHubSpotFields(
-  registration: SocietyRegistration,
-  referralCode: string,
-): HubSpotField[] {
+// The referral code is authoritative in D1 only and is never forwarded to HubSpot.
+// Names, object types and values follow the existing "Fun App Group Form".
+function societyToHubSpotFields(registration: SocietyRegistration): HubSpotField[] {
   const fields = [
-    field('type_of_group', registration.typeOfGroup),
-    field('group_name', registration.groupName),
+    contactField('type_of_group', registration.typeOfGroup),
+    contactField('group_name', registration.groupName),
   ];
 
   if (registration.school !== undefined) {
-    fields.push(field('school', registration.school));
+    fields.push(contactField('school', registration.school));
   }
 
   if (registration.city !== undefined) {
-    fields.push(field('city', registration.city));
+    // The form's "City or town" is the Company `city` property.
+    fields.push({
+      objectTypeId: companyObjectTypeId,
+      name: 'city',
+      value: registration.city,
+    });
   }
 
   fields.push(
-    field('firstname', registration.firstName),
-    field('lastname', registration.lastName),
-    field('jobtitle', registration.role),
-    field('email', registration.email),
+    contactField('firstname', registration.firstName),
+    contactField('lastname', registration.lastName),
+    contactField('jobtitle', registration.role),
+    contactField('email', registration.email),
   );
 
-  // `approximateMembers` is validated and part of the idempotency digest but
-  // deliberately not forwarded: HubSpot has no matching property (removed
-  // 2026-12-06). Add a mapping here only if a suitable property is approved.
+  if (registration.approximateMembers !== undefined) {
+    fields.push(contactField('numemployees', registration.approximateMembers));
+  }
 
   if (registration.intendedUses.length > 0) {
     // One field, semicolon-joined without spaces: HubSpot's multiple-checkbox format.
     fields.push(
-      field(
+      contactField(
         'what_would_you_like_fun_app_for',
         registration.intendedUses.join(';'),
       ),
@@ -848,11 +860,14 @@ function societyToHubSpotFields(
   }
 
   fields.push(
-    field('marketing_consent', registration.marketingConsent.toString()),
-    field('fun_app_registration_code', referralCode),
+    contactField('marketing_consent', registration.marketingConsent.toString()),
   );
 
   return fields;
+}
+
+function contactField(name: string, value: string): HubSpotField {
+  return { objectTypeId: contactObjectTypeId, name, value };
 }
 
 function localMockOutcome(scenario: string | undefined): SyncOutcome {
