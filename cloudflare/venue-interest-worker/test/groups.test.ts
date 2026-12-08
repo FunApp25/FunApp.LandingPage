@@ -191,9 +191,13 @@ describe('POST /api/registrations/society', () => {
         { name: 'jobtitle', value: 'Chair' },
         { name: 'email', value: 'organiser@example.com' },
         { name: 'marketing_consent', value: 'true' },
-        { name: 'fun_app_registration_code', value: body.referralCode },
       ],
     });
+    // The code is served and stored by D1 only; HubSpot never receives it.
+    expect(init?.body as string).not.toContain(body.referralCode);
+    expect(await rows<{ referral_code: string }>('SELECT referral_code FROM groups')).toEqual([
+      { referral_code: body.referralCode },
+    ]);
     expect(await syncState()).toBe('synced');
 
     const stored = JSON.stringify(
@@ -307,8 +311,9 @@ describe('society field contract and HubSpot mapping', () => {
       { name: 'email', value: 'organiser@example.com' },
       { name: 'what_would_you_like_fun_app_for', value: 'Run events;Venue discounts' },
       { name: 'marketing_consent', value: 'true' },
-      { name: 'fun_app_registration_code', value: referralCode },
     ]);
+    expect(JSON.stringify(fields)).not.toContain(referralCode);
+    expect(fields.map((entry) => entry.name)).not.toContain('fun_app_registration_code');
   });
 
   it('omits absent optional fields instead of sending blanks', async () => {
@@ -365,9 +370,7 @@ describe('society field contract and HubSpot mapping', () => {
 
     expect(without.response.status).toBe(201);
     expect(withSize.response.status).toBe(201);
-    expect(without.fields.filter((entry) => entry.name !== 'fun_app_registration_code')).toEqual(
-      withSize.fields.filter((entry) => entry.name !== 'fun_app_registration_code'),
-    );
+    expect(without.fields).toEqual(withSize.fields);
   });
 
   it.each([
@@ -494,7 +497,7 @@ describe('society field contract and HubSpot mapping', () => {
     expect((await register(universityRegistration, { fetch: fetchMock })).status).toBe(200);
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1]?.body as string));
     expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[0].fields).toHaveLength(11);
+    expect(bodies[0].fields).toHaveLength(10);
   });
 
   it('stores only the group name and keyed digests in D1', async () => {

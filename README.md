@@ -1007,8 +1007,13 @@ values and are sent unchanged):
 | `marketingConsent` | `marketing_consent` | Required boolean (the existing opt-in semantics): sent as `true` or `false`. |
 
 Blank optional text, an empty `intendedUses` and an absent field are all
-omitted from the HubSpot submission. The Worker also sends
-`fun_app_registration_code` (the generated referral code). The option lists
+omitted from the HubSpot submission. The generated referral code is **not**
+sent to HubSpot (settled MVP decision): it is generated, stored and served by D1
+only, and returned in the registration response. HubSpot Contacts therefore
+cannot independently identify their originating Group registration; correlation
+and historical Group identity are D1 responsibilities. The unused
+`fun_app_registration_code` Contact property is left in place and must not be
+added to the Society form. The option lists
 were verified against the portal's property definitions; the free-text fields
 (`group_name`, `school`, `role`, `city`) are deliberately not restricted. If the
 portal's options change, update the constants in `src/index.ts`. School, city and
@@ -1268,13 +1273,11 @@ outcome, so the response cannot say which one occurred.
   `submitting` rows older than a few minutes are stuck attempts (treat as
   uncertain). For `rejected`, first fix the cause (the Society form's field
   membership, required fields or GUID) and keep the form fixed before enabling
-  more traffic. To correlate a row with HubSpot, search Contacts for
-  `fun_app_registration_code` equal to the row's code, or for `group_name`
-  equal to `submitted_name`, then follow the history rule below. D1 holds no
-  organiser email, so the organiser's message is the source of the details.
-  When the details never reached HubSpot, create or update the Contact by hand
-  from the organiser's email, set `fun_app_registration_code` to the row's code,
-  then close the row:
+  more traffic. To correlate a row with HubSpot, search Contacts for `group_name`
+  equal to `submitted_name`, then follow the history rule below; the code is
+  not in HubSpot. D1 holds no organiser email, so the organiser's message is
+  the source of the details. When the details never reached HubSpot, create or
+  update the Contact by hand from the organiser's email, then close the row:
 
   ```sql
   UPDATE group_registrations SET sync_state = 'synced',
@@ -1283,14 +1286,12 @@ outcome, so the response cannot say which one occurred.
   ```
 
 - **Multiple groups and HubSpot Contacts.** One organiser may register several
-  groups, and `group_name`, `type_of_group`, `school`, `city`, `jobtitle` and
-  `fun_app_registration_code` are single-valued Contact properties. A later
-  submission replaces the Contact's current values, so a Contact's current
-  `fun_app_registration_code` is **not a list of its groups**, and the Contact
-  may describe only the latest submission. Never decide that an older group
-  is missing from HubSpot only because its code differs from the Contact's
-  current value. Check the Contact's property history for
-  `fun_app_registration_code` (HubSpot records each value with a timestamp and
+  groups, and `group_name`, `type_of_group`, `school`, `city` and `jobtitle` are
+  single-valued Contact properties. A later submission replaces the Contact's
+  current values, so a Contact is **not a list of its groups** and may describe
+  only the latest submission. Never decide that an older group is missing from
+  HubSpot only because its name differs from the Contact's current value.
+  Check the Contact's property history for `group_name` (HubSpot records each value with a timestamp and
   source; the Claude HubSpot connector's property-history tool was confirmed
   to return this for a single record, and the same history is in HubSpot's
   property-history view) and the form-submission entries in its activity
@@ -1444,17 +1445,33 @@ untouched), then revert code through a PR.
 
 Manual and external requirements that this repository cannot satisfy:
 
-- HubSpot Contact properties `fun_app_registration_code` and
-  `fun_app_here_and_now_referral_group_code` exist (verified read-only
+- HubSpot Contact property `fun_app_here_and_now_referral_group_code` exists (verified read-only
   2026-12-06, replacing the earlier `funapp_*` names). Form membership is **not
   verified**: the connected tooling cannot read HubSpot Forms. Confirm that the
   Venue form includes `firstname`, `lastname`, `mobilephone` and `role`; and that
   the society form includes every forwarded field in the table above (with
-  `jobtitle` and `fun_app_registration_code`; not `approximateMembers`), its
-  consent configuration and its GUID. Only `fun_app_registration_code` is
-  used by this stage; `fun_app_here_and_now_referral_group_code` is reserved and
-  must not be populated until a mirroring contract is approved (see
-  SPECIFICATIONS.md). No live HubSpot submission has been exercised.
+  `jobtitle`; not `approximateMembers` and not `fun_app_registration_code`), its
+  consent configuration and its GUID. `fun_app_here_and_now_referral_group_code`
+  is reserved and must not be populated until a mirroring contract is approved
+  (see SPECIFICATIONS.md). No live HubSpot submission has been exercised.
+- **Society form (portal `149114580`, form `Fun App Group Form`) — owner actions,
+  from editor screenshots because no tooling can read the form definition (the
+  public embed lookup answers `403 Not an Embed version 2 or 3 form`, and no
+  authorized Forms API access exists):** the editor showed saved but
+  **unpublished** changes, so publish them. The form's `city` field is mapped to
+  a **Company** property while the Worker sends the optional `city` as the
+  **Contact** property (both exist; verified read-only). In the form editor,
+  remap that field to Contact **City**, then publish; the Worker payload is not
+  changed. The form's Approximate Members field is bound to `numemployees` (employee-count
+  ranges `1-5` … `1000+`); it is intentionally not forwarded and must not be
+  mapped from the app's member-size options. Marketing consent is the
+  `marketing_consent` Contact property; the Worker sends no `legalConsentOptions`
+  (see SPECIFICATIONS.md). If the published form also enables HubSpot's legal
+  consent or subscription-consent section, HubSpot may reject submissions
+  without `legalConsentOptions` (shown as `rejected`); either keep the form
+  without that section (matching the current contract) or take a product/legal
+  decision to add consent options. Do not enable Society until the above are
+  confirmed and, with separate approval, one synthetic submission is accepted.
 - The production dashboard route `funapp.world/api/groups/*` targets the
   production registration Worker (added 2026-12-08, after confirming it overlaps
   no other route; the existing `/api/registrations/*` routes cover `society`).
@@ -1805,19 +1822,86 @@ limit dispatch rights to authorized operators.
 
 `tool/check_production_readiness.mjs` is a read-only production-readiness check
 (tests: `test/tool/production_readiness.test.mjs`, run by the required PR checks
-with an injected provider). It evaluates a candidate checkout, read as data only,
-as the push to `main` would release it: the whole release preflight (activation
-flags, form GUIDs, HMAC secret, Worker identities, bindings, live Price) plus the
-pinned deployment account, the pinned production D1 database, every migration in
-the ledger, every table, index and trigger the migrations create (including the
-immutable original-referral trigger), zero foreign-key violations, and the
-production Worker routes (`/api/groups/*` only when Society is enabled). It reports
-all blockers by name, never values, and separates insufficient token permission
-from a missing resource. It does **not** verify HubSpot form fields, option
-values or consent, or Worker write permission. **No workflow runs it before merge
-yet, and no ruleset requires it**; the `main` ruleset currently requires none of
-the Validation checks either. Run `node tool/check_production_readiness.mjs
-[candidate-root]` only in a trusted job that holds the `production` Environment.
+with injected providers; a unit test is not a live check). It evaluates a
+candidate, read as data only, as the push to `main` would release it: the whole
+release preflight (activation flags, form GUIDs, HMAC secret, Worker identities,
+bindings, live Price) plus the pinned deployment account, the pinned production
+D1 database, every migration in the ledger (trusted and candidate migrations are
+unioned, so a candidate can add requirements but never drop one), every table,
+index and trigger the migrations create (including the immutable
+original-referral trigger), zero foreign-key violations, and the production
+Worker routes (`/api/groups/*` only when Society is enabled). It reports all
+blockers by name, never values, and separates insufficient token permission from
+a missing resource. It does **not** verify HubSpot form fields, option values or
+consent, or any write permission.
+
+**Pre-merge workflow.** `.github/workflows/production_readiness.yml` runs on
+`workflow_run` after the unprivileged `PR Checks` workflow completes, so it
+always executes from `main` and satisfies the `production` Environment's
+main-only rule; it does not use `pull_request_target`. It checks out only the
+trusted `main` revision. For an open same-repository PR into `main` it reads the
+candidate's two `wrangler.jsonc` files and migrations over the GitHub API as
+inert text (fixed paths, strictly validated migration names, size limits), runs
+the check above with production variables and secrets, and posts the commit
+status **`Production readiness`** on the PR head, because `workflow_run` check
+runs attach to `main`, not to the PR. Any failure to evaluate is a `failure`
+status; if the job cannot report at all, the required status stays absent and
+the PR stays blocked. Fork PRs and PRs into other branches get nothing.
+
+The job uses a separate **read-only** secret `CLOUDFLARE_READINESS_API_TOKEN`
+(production Environment) and never references the write-capable
+`CLOUDFLARE_API_TOKEN`. Create it with: Account → Workers Scripts: Read;
+Account → D1 (see below); and, on the `funapp.world` zone, Zone: Read and
+Workers Routes: Read. As I understand Cloudflare's API reference (unverified; confirm when
+creating the token), the D1 query endpoint needs a write-class D1 permission, so a
+token able to run the schema checks could in principle write to D1; the gate issues only fixed `SELECT`/`PRAGMA` statements and
+runs only code from `main`. If you refuse that permission the gate fails closed
+with an "Insufficient Cloudflare token permission" blocker; it never skips the
+check. Because it receives no deployment token, the check that
+`GROUPS_HMAC_SECRET` differs from the deployment token is made only against the
+readiness token here; the deploy workflow still enforces it.
+
+**Status, honestly.** Implemented and locally tested; **not yet executed on
+GitHub and not yet required.** A `workflow_run` workflow runs only from the
+default branch, so it cannot run for this PR or for the first `dev` → `main`
+promotion that introduces it; that promotion is protected only by the deploy
+workflow's own fail-closed preflight. Whether the `production` Environment
+accepts a `workflow_run` job on `main` is unverified until it runs. Bootstrap:
+(1) add the `CLOUDFLARE_READINESS_API_TOKEN` secret; (2) promote to `main`;
+(3) open the next PR into `main`, confirm the `Production readiness` status
+appears and is `success`; (4) only then add the ruleset below. The existing
+`deployment-branches-pr-only` ruleset covers `dev` and `main` and requires
+neither this nor any Validation check; do not add the status to it, because it
+would also block `dev` PRs, for which it is never posted. Create a separate
+ruleset (administrator action, not performed):
+
+```bash
+gh api -X POST repos/FunApp25/FunApp.LandingPage/rulesets --input - <<'JSON'
+{
+  "name": "main-production-readiness",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+  "rules": [{
+    "type": "required_status_checks",
+    "parameters": {
+      "strict_required_status_checks_policy": false,
+      "required_status_checks": [
+        { "context": "Production readiness" },
+        { "context": "Worker checks" },
+        { "context": "Payment Worker checks" },
+        { "context": "Flutter and staging site checks" }
+      ]
+    }
+  }]
+}
+JSON
+```
+
+Run `node tool/check_production_readiness.mjs [candidate-root]` locally only to
+inspect a checkout; it needs the production variables and a Cloudflare token in
+the environment.
 
 The release checks both Worker identities and disabled public previews,
 binding types, the retained legacy Venue form, and the live Price before

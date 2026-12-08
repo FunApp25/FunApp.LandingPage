@@ -588,8 +588,8 @@ async function handleGroupsRequest(
           dependencies.generateReferralCode ?? generateReferralCode,
         observe: (submissionId, event) =>
           logGroupSynchronization(submissionId, event, providerDetail, requestId),
-        submit: (referralCode) => {
-          const fields = societyToHubSpotFields(registration, referralCode);
+        submit: () => {
+          const fields = societyToHubSpotFields(registration);
           if (usesStagingMock) {
             return Promise.resolve('synced');
           } else if (usesMock) {
@@ -809,10 +809,8 @@ function optionalIntendedUses(body: Record<string, unknown>): string[] {
   }
 }
 
-function societyToHubSpotFields(
-  registration: SocietyRegistration,
-  referralCode: string,
-): HubSpotField[] {
+// The referral code is authoritative in D1 only and is never forwarded to HubSpot.
+function societyToHubSpotFields(registration: SocietyRegistration): HubSpotField[] {
   const fields = [
     field('type_of_group', registration.typeOfGroup),
     field('group_name', registration.groupName),
@@ -847,10 +845,7 @@ function societyToHubSpotFields(
     );
   }
 
-  fields.push(
-    field('marketing_consent', registration.marketingConsent.toString()),
-    field('fun_app_registration_code', referralCode),
-  );
+  fields.push(field('marketing_consent', registration.marketingConsent.toString()));
 
   return fields;
 }

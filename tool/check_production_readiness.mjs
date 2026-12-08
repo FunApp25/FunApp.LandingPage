@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -57,9 +58,15 @@ export async function checkProductionDatabase(env, fetchMetadata, root = reposit
     return ['Production D1 database identity does not match the pinned binding'];
   }
   const blockers = [];
-  const directory = resolve(root, migrationsDirectory);
-  const files = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort();
-  const objects = files.flatMap((name) => requiredSchemaObjects(readFileSync(resolve(directory, name), 'utf8')));
+  // Trusted and candidate migrations are unioned, so a candidate can add requirements but never drop one.
+  const sources = new Map();
+  for (const directory of new Set([resolve(repositoryRoot, migrationsDirectory), resolve(root, migrationsDirectory)])) {
+    for (const name of readdirSync(directory).filter((file) => file.endsWith('.sql'))) {
+      sources.set(name, readFileSync(resolve(directory, name), 'utf8'));
+    }
+  }
+  const files = [...sources.keys()].sort();
+  const objects = files.flatMap((name) => requiredSchemaObjects(sources.get(name)));
   const query = async (sql, what) => {
     const response = await call(fetchMetadata, env, `${base}/query`, { sql });
     const rows = response.result?.[0]?.results;
@@ -125,15 +132,125 @@ export async function checkProductionReadiness(env, { root = repositoryRoot, fet
   return blockers;
 }
 
+export const statusContext = 'Production readiness';
+const candidateFiles = [
+  'cloudflare/venue-interest-worker/wrangler.jsonc',
+  'cloudflare/founding-friend-payment-worker/wrangler.jsonc',
+];
+const migrationName = /^\d{4}_[a-z0-9_]+\.sql$/;
+const maxCandidateBytes = 256 * 1024;
+const maxMigrations = 50;
+
+async function github(fetchGitHub, env, path, { accept = 'application/vnd.github+json', body } = {}) {
+  const response = await fetchGitHub(`https://api.github.com/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      Authorization: `Bearer ${env.GH_TOKEN}`,
+      Accept: accept,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`GitHub API request failed (${response.status})`);
+  return response;
+}
+
+/**
+ * Reads the candidate's Worker configuration and migrations through the GitHub API into
+ * `destination` as inert text. No checkout, no scripts, no dependencies; only fixed paths and
+ * strictly validated migration names are written, so candidate content cannot pick a path.
+ */
+export async function fetchCandidate(fetchGitHub, env, sha, destination) {
+  const repository = env.GITHUB_REPOSITORY;
+  const read = async (path) => {
+    const response = await github(fetchGitHub, env, `repos/${repository}/contents/${path}?ref=${sha}`, {
+      accept: 'application/vnd.github.raw+json',
+    });
+    const text = await response.text();
+    if (Buffer.byteLength(text) > maxCandidateBytes) throw new Error(`Candidate file is too large: ${path}`);
+    return text;
+  };
+  const write = (path, text) => {
+    const target = resolve(destination, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  };
+  for (const path of candidateFiles) write(path, await read(path));
+  const listing = await (await github(
+    fetchGitHub, env, `repos/${repository}/contents/${migrationsDirectory}?ref=${sha}`,
+  )).json();
+  if (!Array.isArray(listing) || listing.length > maxMigrations ||
+      listing.some((entry) => entry?.type !== 'file' || !migrationName.test(entry.name))) {
+    throw new Error('Candidate migrations must be a plain list of numbered .sql files');
+  }
+  for (const { name } of listing) write(`${migrationsDirectory}/${name}`, await read(`${migrationsDirectory}/${name}`));
+}
+
+/**
+ * Trusted pull-request gate. `env.HEAD_SHA` is the head the unprivileged checks ran on and
+ * `env.CI_CONCLUSION` their result. It reports the "Production readiness" commit status on that
+ * head only for an open same-repository pull request into main; any failure to evaluate is a
+ * failure status, and a failure to report leaves the required status absent (still blocked).
+ */
+export async function runPullRequestGate(env, {
+  fetchGitHub = fetch, fetchMetadata = fetch, readiness = checkProductionReadiness,
+} = {}) {
+  const sha = env.HEAD_SHA;
+  const repository = env.GITHUB_REPOSITORY;
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '') || !/^[\w-][\w.-]*\/[\w.-]+$/.test(repository ?? '')) {
+    throw new Error('Invalid gate context');
+  }
+  const pulls = await (await github(fetchGitHub, env, `repos/${repository}/commits/${sha}/pulls`)).json();
+  const pull = Array.isArray(pulls) && pulls.find((candidate) => candidate.state === 'open' &&
+    candidate.base?.ref === 'main' && candidate.head?.sha === sha && candidate.head.repo?.full_name === repository);
+  if (!pull) return { applicable: false, blockers: [] };
+  let blockers;
+  try {
+    if (env.CI_CONCLUSION !== 'success') {
+      blockers = ['Required pull request checks did not pass'];
+    } else {
+      const directory = mkdtempSync(resolve(tmpdir(), 'readiness-candidate-'));
+      try {
+        await fetchCandidate(fetchGitHub, env, sha, directory);
+        blockers = await readiness(env, { root: directory, fetchMetadata });
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  } catch (error) {
+    blockers = [`Production readiness could not be evaluated: ${error.message}`];
+  }
+  await github(fetchGitHub, env, `repos/${repository}/statuses/${sha}`, { body: {
+    state: blockers.length === 0 ? 'success' : 'failure',
+    context: statusContext,
+    description: blockers.length === 0
+      ? 'Production prerequisites verified'
+      : `${blockers.length} production blocker(s): see the workflow run`,
+    target_url: `${env.GITHUB_SERVER_URL}/${repository}/actions/runs/${env.GITHUB_RUN_ID}`,
+  } });
+  return { applicable: true, blockers };
+}
+
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const blockers = await checkProductionReadiness(process.env, { root: resolve(process.argv[2] ?? repositoryRoot) });
-  // A GUID check is not a form-contract check: no HubSpot read access is wired into this gate.
-  console.log('::notice::HubSpot Society form fields, consent and GUID ownership are NOT verified by this gate.');
-  for (const blocker of blockers) console.error(`::error::${blocker}`);
-  if (blockers.length > 0) {
-    console.error(`Production readiness: ${blockers.length} blocker(s).`);
-    process.exitCode = 1;
+  // `pull-request` is the trusted workflow_run mode; otherwise evaluate a local candidate root.
+  const gate = process.argv[2] === 'pull-request';
+  const { applicable, blockers } = gate
+    ? await runPullRequestGate(process.env)
+    : { applicable: true, blockers: await checkProductionReadiness(process.env, { root: resolve(process.argv[2] ?? repositoryRoot) }) };
+  if (!applicable) {
+    console.log('No open same-repository pull request into main has this head; nothing to report.');
   } else {
-    console.log('Production readiness: all automated checks passed.');
+    // A GUID check is not a form-contract check: no HubSpot read access is wired into this gate.
+    console.log('::notice::HubSpot Society form fields, consent and GUID ownership are NOT verified by this gate.');
+    for (const blocker of blockers) console.error(`::error::${blocker}`);
+    if (blockers.length > 0) {
+      console.error(`Production readiness: ${blockers.length} blocker(s).`);
+      process.exitCode = 1;
+    } else {
+      console.log('Production readiness: all automated checks passed.');
+    }
   }
 }

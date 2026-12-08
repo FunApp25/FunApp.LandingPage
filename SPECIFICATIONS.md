@@ -811,8 +811,12 @@ capabilities as implemented.
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
   properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
   `lastname`, `jobtitle` (from `role`), `email`,
-  `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
-  `fun_app_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
+  `what_would_you_like_fun_app_for` and `marketing_consent`. The generated
+  referral code is **not** sent to HubSpot: D1 is its authoritative store and the
+  registration response its only delivery channel (settled MVP decision). A
+  HubSpot Contact therefore cannot independently identify its originating Group
+  registration; correlation and historical Group identity are D1 concerns, and
+  no replacement synchronization is planned. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
   `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
   group`, `Social group` or `Other`; `school` is required only for `University
   society` and rejected for other types; `approximateMembers` is optional, one
@@ -1119,12 +1123,19 @@ capabilities as implemented.
   purchase to an authenticated account's verified email and granting benefits.
 - Operational verification of the deployed registration and payment routes,
   provider configuration, and controlled live Checkout verification.
-- HubSpot Contact properties `fun_app_registration_code` and
-  `fun_app_here_and_now_referral_group_code` exist (read-only check,
-  2026-12-06). Still unverified: form membership for the Venue form
+- HubSpot Contact property `fun_app_here_and_now_referral_group_code` exists
+  (read-only check, 2026-12-06). The `fun_app_registration_code` property also
+  exists but is unused: it is deliberately not on the Society form and is not
+  submitted. Still unverified: form membership for the Venue form
   (`firstname`, `lastname`, `mobilephone`, `role`) and the society form
-  (including `jobtitle`, `fun_app_registration_code`), required fields, and
-  consent configuration; the connected tooling cannot read Forms.
+  (including `jobtitle`), required fields, and consent configuration; the
+  connected tooling cannot read Forms. On 2026-12-08 the portal's Society form
+  (`Fun App Group Form`) was reported published, but its editor showed
+  unpublished changes and mapped `city` to a Company property; the Worker sends
+  Contact `city`. The form must be remapped to the Contact property and
+  published before activation, and its legal-consent configuration confirmed
+  compatible with a payload that carries no `legalConsentOptions`. The portal
+  option `numemployees` (employee-count ranges) is intentionally unmapped.
 - Mirroring the Here & Now original referral into
   `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
   submission overwrites contact properties and runs before D1 settles the
@@ -1452,6 +1463,15 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   `GROUPS_HMAC_SECRET` on deployment. The production `/api/groups/*` path
   has its own dashboard-managed route to the registration Worker (added
   2026-12-08).
+- Production promotion readiness: `tool/check_production_readiness.mjs` verifies
+  production variables and secrets, Worker identities and bindings, the pinned
+  production D1 database and migrations, schema objects, foreign keys and routes,
+  read-only. `.github/workflows/production_readiness.yml` runs it on `workflow_run`
+  from `main` for PRs into `main`, reading the candidate as inert data, with a
+  read-only Cloudflare token, and reports the `Production readiness` commit
+  status. It is implemented and locally tested but has not run on GitHub and is
+  not yet a required check; see the README for the bootstrap and ruleset. It does
+  not verify HubSpot form contents.
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared
