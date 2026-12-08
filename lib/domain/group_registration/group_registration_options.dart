@@ -33,19 +33,29 @@ enum GroupType {
   final String value;
 }
 
-/// Approximate membership ranges exactly as the Worker validates them.
+/// Approximate member counts exactly as the HubSpot `numemployees` property
+/// defines them; the value is also the label shown to the organiser.
 enum ApproximateMembership {
-  /// Fewer than 25 members.
-  underTwentyFive('Under 25'),
+  /// 1-5 members.
+  oneToFive('1-5'),
 
-  /// 25 to 100 members.
-  twentyFiveToHundred('25 to 100'),
+  /// 5-25 members.
+  fiveToTwentyFive('5-25'),
 
-  /// 100 to 300 members.
-  hundredToThreeHundred('100 to 300'),
+  /// 25-50 members.
+  twentyFiveToFifty('25-50'),
 
-  /// More than 300 members.
-  threeHundredPlus('300 plus');
+  /// 50-100 members.
+  fiftyToHundred('50-100'),
+
+  /// 100-500 members.
+  hundredToFiveHundred('100-500'),
+
+  /// 500-1000 members.
+  fiveHundredToThousand('500-1000'),
+
+  /// 1000 or more members.
+  thousandPlus('1000+');
 
   const ApproximateMembership(this.value);
 

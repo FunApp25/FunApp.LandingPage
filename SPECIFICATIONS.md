@@ -810,17 +810,24 @@ capabilities as implemented.
   `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
   properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
-  `lastname`, `jobtitle` (from `role`), `email`,
-  `what_would_you_like_fun_app_for` and `marketing_consent`, plus the generated
-  `fun_app_registration_code`. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
+  `lastname`, `jobtitle` (from `role`), `email`, `numemployees` (from
+  `approximateMembers`), `what_would_you_like_fun_app_for` and
+  `marketing_consent`. Every field carries an explicit `objectTypeId`: Contact
+  `0-1`, except `city`, which is the Company `0-2` property the existing form
+  binds (HubSpot is authoritative for the form contract). The generated
+  referral code is **not** sent to HubSpot: D1 is its authoritative store and the
+  registration response its only delivery channel (settled MVP decision). A
+  HubSpot Contact therefore cannot independently identify its originating Group
+  registration; correlation and historical Group identity are D1 concerns, and
+  no replacement synchronization is planned. `typeOfGroup` is one of `University society`, `Sports club`, `Fitness group`,
   `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
   group`, `Social group` or `Other`; `school` is required only for `University
   society` and rejected for other types; `approximateMembers` is optional, one
-  of `Under 25`, `25 to 100`, `100 to 300`, `300 plus`, remains a visible form
-  field and is validated and included in the idempotency comparison, but is
-  intentionally not sent to HubSpot (no matching property exists), not
-  otherwise persisted and not recoverable retrospectively; a mapping may be
-  added if a suitable property is approved; `intendedUses` is a set drawn from `Run events`,
+  of `1-5`, `5-25`, `25-50`, `50-100`, `100-500`, `500-1000` or `1000+` (the
+  internal values of the HubSpot Contact property `numemployees`, kept despite
+  its original employee-count semantics by explicit owner decision), is
+  validated, included in the idempotency comparison and sent as `numemployees`
+  when selected; `intendedUses` is a set drawn from `Run events`,
   `Find new members`, `Promote socials` and `Venue discounts`, sent as one
   semicolon-joined value with no spaces. `group_name`, `school`, `role` and
   `city` are plain text. Request values are
@@ -1119,12 +1126,20 @@ capabilities as implemented.
   purchase to an authenticated account's verified email and granting benefits.
 - Operational verification of the deployed registration and payment routes,
   provider configuration, and controlled live Checkout verification.
-- HubSpot Contact properties `fun_app_registration_code` and
-  `fun_app_here_and_now_referral_group_code` exist (read-only check,
-  2026-12-06). Still unverified: form membership for the Venue form
+- HubSpot Contact property `fun_app_here_and_now_referral_group_code` exists
+  (read-only check, 2026-12-06). The `fun_app_registration_code` property also
+  exists but is unused: it is deliberately not on the Society form and is not
+  submitted. Still unverified: form membership for the Venue form
   (`firstname`, `lastname`, `mobilephone`, `role`) and the society form
-  (including `jobtitle`, `fun_app_registration_code`), required fields, and
-  consent configuration; the connected tooling cannot read Forms.
+  (including `jobtitle`), required fields, and consent configuration; the
+  connected tooling cannot read Forms. On 2026-12-08 the portal's Society form
+  (`Fun App Group Form`) was reported published, but its editor showed
+  unpublished changes. The Worker now follows the form: Company `city`, Contact
+  `numemployees`. The published form must be confirmed to match, and its
+  legal-consent configuration confirmed compatible with a payload that carries
+  no `legalConsentOptions`. How HubSpot resolves a Company `city` submitted with
+  a Contact (create, update or associate by email domain) has not been proven
+  live and must be checked on a test submission before activation.
 - Mirroring the Here & Now original referral into
   `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
   submission overwrites contact properties and runs before D1 settles the
@@ -1431,7 +1446,7 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
 - D1 databases are separate per environment and declared explicitly (Wrangler
   environments do not inherit them): staging `funapp-groups-staging`
   (`b1921b68-20c9-4633-8765-c6469e6d6326`), production `funapp-groups-production`
-  (`9a77ad14-66e1-404d-bae9-d37361cb9b19`), both bound as `GROUPS_DB`. Production
+  (`06c92014-8387-4111-8819-67ca88f399c7`), both bound as `GROUPS_DB`. Production
   preflight pins the production binding and fails on any other database. The
   staging generated configuration pins the staging binding, declares it
   explicitly instead of through `keep_bindings`, and rejects the production ID.
@@ -1440,13 +1455,27 @@ their documented Flutter version directly through `subosito/flutter-action@v2`.
   pipeline runs remote migrations. Staging uses the CI deployment account
   `c50680194e3202b0ea168b83852020bd`, with primary region `WEUR` and no
   jurisdiction restriction. Staging migrations `0001` through `0003` were
-  applied and verified on 2026-12-07. The production release uploads
+  applied and verified on 2026-12-07. The previous production ID was absent
+  from that account; `funapp-groups-production` was created there on
+  2026-12-08 with the same `WEUR` hint and no jurisdiction restriction, and
+  migrations `0001` through `0003` were applied and verified (schema matches
+  staging; no foreign-key violations). The production release uploads
   `GROUPS_HMAC_SECRET` with the version only when
   `SOCIETY_SUBMISSIONS_ENABLED=true`, and requires
   `SOCIETY_SUBMISSIONS_ENABLED` to be exactly `true` or `false` like the other
   flags. Staging maps `STAGING_GROUPS_HMAC_SECRET` to the registration Worker's
   `GROUPS_HMAC_SECRET` on deployment. The production `/api/groups/*` path
-  requires its own dashboard-managed route before activation.
+  has its own dashboard-managed route to the registration Worker (added
+  2026-12-08).
+- Production promotion readiness: `tool/check_production_readiness.mjs` verifies
+  production variables and secrets, Worker identities and bindings, the pinned
+  production D1 database and migrations, schema objects, foreign keys and routes,
+  read-only. `.github/workflows/production_readiness.yml` runs it on `workflow_run`
+  from `main` for PRs into `main`, reading the candidate as inert data, with a
+  read-only Cloudflare token, and reports the `Production readiness` commit
+  status. It is implemented and locally tested but has not run on GitHub and is
+  not yet a required check; see the README for the bootstrap and ruleset. It does
+  not verify HubSpot form contents.
 - The production artifact is `build/web`.
 - Every staging/production Flutter build uses `--no-web-resources-cdn`; the
   generated loader selects same-origin `canvaskit/` resources. The declared

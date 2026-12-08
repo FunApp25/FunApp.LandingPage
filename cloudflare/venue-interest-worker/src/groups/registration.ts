@@ -46,8 +46,8 @@ export interface RegistrationDependencies {
   now(): number;
   newId(): string;
   generateReferralCode(): string;
-  /** Delivers to the CRM for this group code. Must not be called twice for one attempt. */
-  submit(referralCode: string): Promise<SyncOutcome>;
+  /** Delivers the registration to the CRM. Must not be called twice for one attempt. */
+  submit(): Promise<SyncOutcome>;
   maxCodeAttempts?: number;
   observe?(submissionId: string, event: SynchronizationEvent): void;
 }
@@ -154,7 +154,7 @@ async function synchronize(
   if (claimed) {
     let outcome: SyncOutcome;
     try {
-      outcome = await deps.submit(registration.referralCode);
+      outcome = await deps.submit();
     } catch {
       outcome = 'uncertain';
     }

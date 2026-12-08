@@ -1,0 +1,84 @@
+name: Production Readiness
+
+# Trusted pre-merge gate for pull requests into main.
+#
+# Trust model: `workflow_run` always runs THIS file from the default branch (main), after the
+# unprivileged "PR Checks" workflow has finished for the PR head, so the production Environment's
+# main-only branch rule is respected and no `pull_request_target` is used. Nothing from the pull
+# request is checked out or executed: the tool, its locked dependencies and this workflow all come
+# from main. The candidate's Worker configuration and migrations are read over the GitHub API as
+# inert text, strictly validated, and can only add requirements or make the gate fail; they never
+# choose which resources are checked. The only Cloudflare credential used is the read-only
+# CLOUDFLARE_READINESS_API_TOKEN; the write-capable CLOUDFLARE_API_TOKEN is never referenced here.
+#
+# `workflow_run` check runs attach to main, not to the pull request, so the result is reported as the
+# commit status "Production readiness" on the PR head. The `main` ruleset must require that context.
+on:
+  workflow_run:
+    workflows:
+      - PR Checks
+    types:
+      - completed
+
+permissions: {}
+
+concurrency:
+  group: production-readiness-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  readiness:
+    name: Evaluate production readiness
+    # Fork pull requests never receive production configuration and so can never satisfy the status.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Checkout trusted default-branch revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tool/staging-wrangler/package-lock.json
+
+      - name: Install locked tools from the trusted revision
+        run: npm ci --prefix tool/staging-wrangler
+
+      - name: Verify production prerequisites and report the commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_READINESS_API_TOKEN }}
+          HUBSPOT_PORTAL_ID: ${{ vars.HUBSPOT_PORTAL_ID }}
+          HUBSPOT_VENUE_FORM_GUID: ${{ vars.HUBSPOT_VENUE_FORM_GUID }}
+          HUBSPOT_FORM_GUID: ${{ vars.HUBSPOT_FORM_GUID }}
+          HUBSPOT_HERE_AND_NOW_FORM_GUID: ${{ vars.HUBSPOT_HERE_AND_NOW_FORM_GUID }}
+          HUBSPOT_FOUNDING_FRIEND_FORM_GUID: ${{ vars.HUBSPOT_FOUNDING_FRIEND_FORM_GUID }}
+          HUBSPOT_SOCIETY_FORM_GUID: ${{ vars.HUBSPOT_SOCIETY_FORM_GUID }}
+          HERE_AND_NOW_SUBMISSIONS_ENABLED: ${{ vars.HERE_AND_NOW_SUBMISSIONS_ENABLED }}
+          FOUNDING_FRIEND_SUBMISSIONS_ENABLED: ${{ vars.FOUNDING_FRIEND_SUBMISSIONS_ENABLED }}
+          SOCIETY_SUBMISSIONS_ENABLED: ${{ vars.SOCIETY_SUBMISSIONS_ENABLED }}
+          PAYMENT_CREATION_ENABLED: ${{ vars.PAYMENT_CREATION_ENABLED }}
+          STRIPE_PRICE_ID: ${{ vars.STRIPE_PRICE_ID }}
+          STRIPE_EXPECTED_LIVEMODE: ${{ vars.STRIPE_EXPECTED_LIVEMODE }}
+          STRIPE_AUTOMATIC_TAX_ENABLED: ${{ vars.STRIPE_AUTOMATIC_TAX_ENABLED }}
+          PUBLIC_APP_ORIGIN: ${{ vars.PUBLIC_APP_ORIGIN }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          PURCHASE_REFERENCE_SECRET: ${{ secrets.PURCHASE_REFERENCE_SECRET }}
+          GROUPS_HMAC_SECRET: ${{ secrets.GROUPS_HMAC_SECRET }}
+        run: node tool/check_production_readiness.mjs pull-request

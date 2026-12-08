@@ -35,7 +35,7 @@ void main() {
     test('approximate membership', () {
       expect(
         ApproximateMembership.values.map((value) => value.value),
-        ['Under 25', '25 to 100', '100 to 300', '300 plus'],
+        ['1-5', '5-25', '25-50', '50-100', '100-500', '500-1000', '1000+'],
       );
     });
 
