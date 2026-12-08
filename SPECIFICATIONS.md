@@ -810,8 +810,11 @@ capabilities as implemented.
   `groupName`, `school`, `city`, `firstName`, `lastName`, `role`, `email`,
   `approximateMembers`, `intendedUses`, `marketingConsent`) mapped to HubSpot
   properties `type_of_group`, `group_name`, `school`, `city`, `firstname`,
-  `lastname`, `jobtitle` (from `role`), `email`,
-  `what_would_you_like_fun_app_for` and `marketing_consent`. The generated
+  `lastname`, `jobtitle` (from `role`), `email`, `numemployees` (from
+  `approximateMembers`), `what_would_you_like_fun_app_for` and
+  `marketing_consent`. Every field carries an explicit `objectTypeId`: Contact
+  `0-1`, except `city`, which is the Company `0-2` property the existing form
+  binds (HubSpot is authoritative for the form contract). The generated
   referral code is **not** sent to HubSpot: D1 is its authoritative store and the
   registration response its only delivery channel (settled MVP decision). A
   HubSpot Contact therefore cannot independently identify its originating Group
@@ -820,11 +823,11 @@ capabilities as implemented.
   `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural
   group`, `Social group` or `Other`; `school` is required only for `University
   society` and rejected for other types; `approximateMembers` is optional, one
-  of `Under 25`, `25 to 100`, `100 to 300`, `300 plus`, remains a visible form
-  field and is validated and included in the idempotency comparison, but is
-  intentionally not sent to HubSpot (no matching property exists), not
-  otherwise persisted and not recoverable retrospectively; a mapping may be
-  added if a suitable property is approved; `intendedUses` is a set drawn from `Run events`,
+  of `1-5`, `5-25`, `25-50`, `50-100`, `100-500`, `500-1000` or `1000+` (the
+  internal values of the HubSpot Contact property `numemployees`, kept despite
+  its original employee-count semantics by explicit owner decision), is
+  validated, included in the idempotency comparison and sent as `numemployees`
+  when selected; `intendedUses` is a set drawn from `Run events`,
   `Find new members`, `Promote socials` and `Venue discounts`, sent as one
   semicolon-joined value with no spaces. `group_name`, `school`, `role` and
   `city` are plain text. Request values are
@@ -1131,11 +1134,12 @@ capabilities as implemented.
   (including `jobtitle`), required fields, and consent configuration; the
   connected tooling cannot read Forms. On 2026-12-08 the portal's Society form
   (`Fun App Group Form`) was reported published, but its editor showed
-  unpublished changes and mapped `city` to a Company property; the Worker sends
-  Contact `city`. The form must be remapped to the Contact property and
-  published before activation, and its legal-consent configuration confirmed
-  compatible with a payload that carries no `legalConsentOptions`. The portal
-  option `numemployees` (employee-count ranges) is intentionally unmapped.
+  unpublished changes. The Worker now follows the form: Company `city`, Contact
+  `numemployees`. The published form must be confirmed to match, and its
+  legal-consent configuration confirmed compatible with a payload that carries
+  no `legalConsentOptions`. How HubSpot resolves a Company `city` submitted with
+  a Contact (create, update or associate by email domain) has not been proven
+  live and must be checked on a test submission before activation.
 - Mirroring the Here & Now original referral into
   `fun_app_here_and_now_referral_group_code` is deferred. A HubSpot form
   submission overwrites contact properties and runs before D1 settles the

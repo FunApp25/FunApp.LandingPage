@@ -123,6 +123,13 @@ function candidateWithDatabase(databaseId) {
   return root;
 }
 
+/** A candidate checkout with unchanged Worker configuration and a caller-edited migration set. */
+function candidateWithMigrations(edit) {
+  const root = candidateWithDatabase('06c92014-8387-4111-8819-67ca88f399c7');
+  edit(join(root, migrations));
+  return root;
+}
+
 describe('production readiness gate', () => {
   it('passes only when configuration, D1, Workers and routes are all verified, using reads only', async () => {
     const { blockers, requests } = await evaluate();
@@ -173,6 +180,30 @@ describe('production readiness gate', () => {
       present: objects.filter((name) => name !== 'waitlist_original_referral_immutable'),
     });
     await blocked(/foreign-key violations/, {}, { violations: [{ table: 'groups' }] });
+  });
+
+  it('treats established migrations as immutable and lets a candidate only add new ones', async () => {
+    const trigger = files.find((name) => readFileSync(join(repository, migrations, name), 'utf8')
+      .includes('waitlist_original_referral_immutable'));
+    assert.ok(trigger);
+    const weakened = candidateWithMigrations((directory) => writeFileSync(
+      join(directory, trigger),
+      readFileSync(join(directory, trigger), 'utf8').replaceAll('waitlist_original_referral_immutable', 'renamed_trigger'),
+    ));
+    await blocked(new RegExp(`modifies established migration ${trigger}`), {}, {}, weakened);
+    const deleted = candidateWithMigrations((directory) => rmSync(join(directory, trigger)));
+    await blocked(new RegExp(`deletes established migration ${trigger}`), {}, {}, deleted);
+    const misnamed = candidateWithMigrations((directory) => writeFileSync(join(directory, 'new.sql'), 'CREATE TABLE x (id TEXT);'));
+    await blocked(/migration name is invalid: new.sql/, {}, {}, misnamed);
+
+    const unchanged = await evaluate({}, {}, candidateWithMigrations(() => {}));
+    assert.deepEqual(unchanged.blockers, []);
+    // A new migration adds its objects to the requirements; the production database lacks them here.
+    const added = candidateWithMigrations((directory) => writeFileSync(join(directory, '0099_new.sql'), 'CREATE TABLE brand_new (id TEXT);'));
+    await blocked(/not applied: 0099_new.sql/, {}, {}, added);
+    await blocked(/objects missing: brand_new/, {}, { applied: [...files, '0099_new.sql'] }, added);
+    const complete = await evaluate({}, { applied: [...files, '0099_new.sql'], present: [...objects, 'brand_new'] }, added);
+    assert.deepEqual(complete.blockers, []);
   });
 
   it('blocks missing or misdirected production routes and requires /api/groups/* only for activation', async () => {

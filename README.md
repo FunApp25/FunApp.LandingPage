@@ -998,16 +998,17 @@ values and are sent unchanged):
 | `typeOfGroup` | `type_of_group` | Required; exactly one of `University society`, `Sports club`, `Fitness group`, `Hobby club`, `Community group`, `Volunteering group`, `Faith or cultural group`, `Social group`, `Other`. |
 | `groupName` | `group_name` | Required plain text, single line, 1–120. Moderated (below). |
 | `school` | `school` | Plain text. Required when `typeOfGroup` is `University society`; `400` if sent for any other type. Up to 256. |
-| `city` | `city` | Optional plain text, up to 256. |
+| `city` | `city` (**Company**, `0-2`) | Optional plain text, up to 256. The existing form binds City or town to the Company property. |
 | `firstName`, `lastName` | `firstname`, `lastname` | Required, up to 256. |
 | `role` | `jobtitle` | Required plain text, up to 256. The client field stays `role`; only the HubSpot destination is the standard Job Title property. |
 | `email` | `email` | Required, validated. |
-| `approximateMembers` | none (not forwarded) | Optional; exactly `Under 25`, `25 to 100`, `100 to 300` or `300 plus`. Validated and part of the idempotency digest, but **intentionally omitted from the HubSpot submission** (approved decision; the portal has no matching property). It is not otherwise persisted and cannot be recovered retrospectively. A mapping may be added if a suitable property is approved. |
+| `approximateMembers` | `numemployees` | Optional; exactly `1-5`, `5-25`, `25-50`, `50-100`, `100-500`, `500-1000` or `1000+` (the HubSpot property's internal values; the existing property is reused by owner decision despite its employee-count semantics). Sent when selected, omitted otherwise, and part of the idempotency digest. |
 | `intendedUses` | `what_would_you_like_fun_app_for` | Optional array of distinct values from `Run events`, `Find new members`, `Promote socials`, `Venue discounts`; unknown values are `400`. Sent as one field joined with `;` and no spaces (HubSpot's multiple-checkbox format). |
 | `marketingConsent` | `marketing_consent` | Required boolean (the existing opt-in semantics): sent as `true` or `false`. |
 
-Blank optional text, an empty `intendedUses` and an absent field are all
-omitted from the HubSpot submission. The generated referral code is **not**
+Every field is sent with an explicit `objectTypeId`: Contact `0-1`, except
+`city` (Company `0-2`). Blank optional text, an empty `intendedUses` and an
+absent field are all omitted from the HubSpot submission. The generated referral code is **not**
 sent to HubSpot (settled MVP decision): it is generated, stored and served by D1
 only, and returned in the registration response. HubSpot Contacts therefore
 cannot independently identify their originating Group registration; correlation
@@ -1066,7 +1067,7 @@ Persistence and lifecycle:
   `University society` preselected. Required: type of group, group name, first
   and last name, organiser role and email; the university/school is required
   only for a University society and never sent for other types. Optional: city
-  or town, approximate membership, intended uses (multiple) and marketing
+  or town, approximate members, intended uses (multiple) and marketing
   consent, which is always sent as `true` or `false`.
 - Values are the exact canonical enumerations in
   `lib/domain/group_registration/group_registration_options.dart`.
@@ -1450,7 +1451,7 @@ Manual and external requirements that this repository cannot satisfy:
   verified**: the connected tooling cannot read HubSpot Forms. Confirm that the
   Venue form includes `firstname`, `lastname`, `mobilephone` and `role`; and that
   the society form includes every forwarded field in the table above (with
-  `jobtitle`; not `approximateMembers` and not `fun_app_registration_code`), its
+  `jobtitle` and `numemployees`; not `fun_app_registration_code`), its
   consent configuration and its GUID. `fun_app_here_and_now_referral_group_code`
   is reserved and must not be populated until a mirroring contract is approved
   (see SPECIFICATIONS.md). No live HubSpot submission has been exercised.
@@ -1458,13 +1459,14 @@ Manual and external requirements that this repository cannot satisfy:
   from editor screenshots because no tooling can read the form definition (the
   public embed lookup answers `403 Not an Embed version 2 or 3 form`, and no
   authorized Forms API access exists):** the editor showed saved but
-  **unpublished** changes, so publish them. The form's `city` field is mapped to
-  a **Company** property while the Worker sends the optional `city` as the
-  **Contact** property (both exist; verified read-only). In the form editor,
-  remap that field to Contact **City**, then publish; the Worker payload is not
-  changed. The form's Approximate Members field is bound to `numemployees` (employee-count
-  ranges `1-5` … `1000+`); it is intentionally not forwarded and must not be
-  mapped from the app's member-size options. Marketing consent is the
+  **unpublished** changes, so publish them. The Worker follows the form: `city`
+  is sent as the **Company** property and Approximate Members as Contact
+  `numemployees` (internal values `1-5` … `1000+`, verified read-only against
+  the portal's property definitions on 2026-12-08). HubSpot's handling of a
+  Company `city` on a Contact submission (company created, updated or
+  associated by email domain, and whether free-email domains drop it) is
+  **unverified**; confirm it with one approved test submission and check that
+  no unrelated Company record changes. Marketing consent is the
   `marketing_consent` Contact property; the Worker sends no `legalConsentOptions`
   (see SPECIFICATIONS.md). If the published form also enables HubSpot's legal
   consent or subscription-consent section, HubSpot may reject submissions

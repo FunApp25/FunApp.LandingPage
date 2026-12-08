@@ -58,11 +58,22 @@ export async function checkProductionDatabase(env, fetchMetadata, root = reposit
     return ['Production D1 database identity does not match the pinned binding'];
   }
   const blockers = [];
-  // Trusted and candidate migrations are unioned, so a candidate can add requirements but never drop one.
-  const sources = new Map();
-  for (const directory of new Set([resolve(repositoryRoot, migrationsDirectory), resolve(root, migrationsDirectory)])) {
-    for (const name of readdirSync(directory).filter((file) => file.endsWith('.sql'))) {
-      sources.set(name, readFileSync(resolve(directory, name), 'utf8'));
+  // Migrations on main are immutable: the candidate may add numbered migrations, never change or delete one.
+  const readMigrations = (base) => new Map(
+    readdirSync(resolve(base, migrationsDirectory)).filter((file) => file.endsWith('.sql'))
+      .map((name) => [name, readFileSync(resolve(base, migrationsDirectory, name), 'utf8')]),
+  );
+  const sources = readMigrations(repositoryRoot);
+  if (resolve(root) !== resolve(repositoryRoot)) {
+    const candidate = readMigrations(root);
+    for (const [name, sql] of sources) {
+      if (!candidate.has(name)) blockers.push(`Candidate deletes established migration ${name}`);
+      else if (candidate.get(name) !== sql) blockers.push(`Candidate modifies established migration ${name}`);
+    }
+    for (const [name, sql] of candidate) {
+      if (sources.has(name)) continue;
+      if (migrationName.test(name)) sources.set(name, sql);
+      else blockers.push(`Candidate migration name is invalid: ${name}`);
     }
   }
   const files = [...sources.keys()].sort();
