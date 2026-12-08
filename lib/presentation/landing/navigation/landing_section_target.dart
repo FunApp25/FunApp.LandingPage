@@ -11,4 +11,7 @@ enum LandingSectionTarget {
 
   /// The landing-page Venue section.
   venues,
+
+  /// The landing-page Groups & Societies section.
+  groups,
 }

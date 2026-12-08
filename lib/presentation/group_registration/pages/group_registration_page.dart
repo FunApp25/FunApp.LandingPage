@@ -17,13 +17,10 @@ import 'package:fun_app_landing_page/presentation/core/widgets/viewport_footer_s
 import 'package:fun_app_landing_page/presentation/group_registration/widgets/group_registration_form_region.dart';
 import 'package:fun_app_landing_page/presentation/group_registration/widgets/group_registration_success.dart';
 import 'package:fun_app_landing_page/presentation/landing/navigation/landing_section_target.dart';
+import 'package:fun_app_landing_page/presentation/landing/navigation/routed_landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/footer/landing_footer.dart';
-import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/shared/widgets/section_eyebrow.dart';
-import 'package:fun_app_landing_page/presentation/landing/theme/landing_motion.dart';
 import 'package:fun_app_landing_page/presentation/landing/theme/landing_text_styles.dart';
-import 'package:fun_app_landing_page/presentation/user_sign_up/models/user_sign_up.dart';
-import 'package:fun_app_landing_page/presentation/user_sign_up/utils/open_user_sign_up_experience.dart';
 
 /// Creates one group registration BLoC for a route lifecycle.
 typedef GroupRegistrationFormBlocFactory = GroupRegistrationFormBloc Function(
@@ -108,16 +105,6 @@ final class _GroupRegistrationViewState extends State<_GroupRegistrationView> {
     super.dispose();
   }
 
-  void _scrollToTop() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: LandingMotion.standardDuration,
-        curve: LandingMotion.standardCurve,
-      );
-    }
-  }
-
   void _openLandingSection(LandingSectionTarget target) {
     unawaited(context.router.push(LandingRoute(initialSection: target)));
   }
@@ -146,24 +133,7 @@ final class _GroupRegistrationViewState extends State<_GroupRegistrationView> {
             body: SafeArea(
               child: Column(
                 children: [
-                  LandingHeader(
-                    onLogoSelected: () =>
-                        _openLandingSection(LandingSectionTarget.ourBelief),
-                    onOurBeliefSelected: () =>
-                        _openLandingSection(LandingSectionTarget.ourBelief),
-                    onMembershipSelected: () =>
-                        _openLandingSection(LandingSectionTarget.membership),
-                    onFoundingFriendsSelected: () => _openLandingSection(
-                      LandingSectionTarget.foundingFriends,
-                    ),
-                    onVenuesSelected: () =>
-                        _openLandingSection(LandingSectionTarget.venues),
-                    onGroupsSelected: _scrollToTop,
-                    onContactSelected: () => openUserSignUpExperience(
-                      context,
-                      UserSignUpExperience.hereAndNow,
-                    ),
-                  ),
+                  const RoutedLandingHeader(),
                   Expanded(
                     child: ViewportFooterScrollView(
                       scrollKey: const Key('groupRegistrationScrollView'),

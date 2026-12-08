@@ -170,6 +170,7 @@ final class _LandingPageState extends State<LandingPage> {
     LandingSectionTarget.membership => _membershipKey,
     LandingSectionTarget.foundingFriends => _foundingFriendsKey,
     LandingSectionTarget.venues => _venueKey,
+    LandingSectionTarget.groups => _groupsKey,
   };
 
   void _openPrivacyNotice() {

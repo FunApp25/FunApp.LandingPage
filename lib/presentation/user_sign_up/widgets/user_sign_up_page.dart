@@ -8,11 +8,10 @@ import 'package:fun_app_landing_page/presentation/core/theme/app_colors.dart';
 import 'package:fun_app_landing_page/presentation/core/theme/app_sizes.dart';
 import 'package:fun_app_landing_page/presentation/core/widgets/viewport_footer_scroll_view.dart';
 import 'package:fun_app_landing_page/presentation/landing/navigation/landing_section_target.dart';
+import 'package:fun_app_landing_page/presentation/landing/navigation/routed_landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/sections/footer/landing_footer.dart';
-import 'package:fun_app_landing_page/presentation/landing/sections/header/landing_header.dart';
 import 'package:fun_app_landing_page/presentation/landing/theme/landing_text_styles.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/models/user_sign_up.dart';
-import 'package:fun_app_landing_page/presentation/user_sign_up/utils/open_user_sign_up_experience.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/widgets/user_sign_up_form_region.dart';
 import 'package:fun_app_landing_page/presentation/user_sign_up/widgets/user_sign_up_success.dart';
 
@@ -52,34 +51,7 @@ final class UserSignUpPage extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            LandingHeader(
-              onLogoSelected: () => _openLandingSection(
-                context,
-                LandingSectionTarget.ourBelief,
-              ),
-              onOurBeliefSelected: () => _openLandingSection(
-                context,
-                LandingSectionTarget.ourBelief,
-              ),
-              onMembershipSelected: () => _openLandingSection(
-                context,
-                LandingSectionTarget.membership,
-              ),
-              onFoundingFriendsSelected: () => _openLandingSection(
-                context,
-                LandingSectionTarget.foundingFriends,
-              ),
-              onVenuesSelected: () => _openLandingSection(
-                context,
-                LandingSectionTarget.venues,
-              ),
-              onGroupsSelected: () =>
-                  unawaited(context.router.push(GroupsRoute())),
-              onContactSelected: () => openUserSignUpExperience(
-                context,
-                UserSignUpExperience.hereAndNow,
-              ),
-            ),
+            const RoutedLandingHeader(),
             Expanded(
               child: ViewportFooterScrollView(
                 scrollKey: Key(
